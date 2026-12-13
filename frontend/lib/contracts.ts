@@ -1,4 +1,5 @@
 export interface Mission {
+  account_id: string | null;
   id: string;
   title: string;
   merchant: string;
@@ -39,7 +40,7 @@ export interface Evidence {
 export async function request<T>(
   path: string,
   payload?: unknown,
-  method: "POST" | "PATCH" | "DELETE" = "POST",
+  method: "POST" | "PATCH" | "DELETE" | "PUT" = "POST",
 ): Promise<T> {
   const response = await fetch("/api/" + path, {
     cache: "no-store",
@@ -137,4 +138,44 @@ export interface Mailbox {
     potential_recovery_cents: number;
     verified_recovery_cents: number;
   };
+}
+
+export interface AutoModeState {
+  enabled: boolean;
+  allow_gym_cancel: boolean;
+  revision: number;
+  expires_at: string | null;
+  last_scan_at: string | null;
+  next_scan_at: string | null;
+  status: string;
+  scope: {
+    user_id: string;
+    mission_id: string;
+    mission_revision: number;
+    account: string;
+    merchant: string;
+    action: string;
+    max_fee_cents: number;
+    monthly_price_cents: number;
+    effective_date: string;
+    min_unused_days: number;
+    expires_at: string;
+  } | null;
+  usage: {
+    eligible: boolean;
+    account_id: string;
+    merchant: string;
+    unused_days: number | null;
+    threshold_days: number;
+    as_of: string;
+    evidence: string;
+  } | null;
+  deals: {
+    merchant: string;
+    title: string;
+    current_monthly_cents: number;
+    offer_monthly_cents: number;
+    estimated_annual_savings_cents: number;
+    evidence: string;
+  }[];
 }
