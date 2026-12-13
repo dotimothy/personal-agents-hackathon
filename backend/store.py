@@ -100,6 +100,8 @@ def initialize():
     finally:
         conn.close()
     with database(write=True) as db:
+        from backend import auto_mode
+        auto_mode.initialize(db)
         rewards.initialize(db, USER)
         local_mail.initialize(db, USER)
         import_demo_transactions(db, USER)
@@ -156,7 +158,7 @@ def mission(db):
     approval = row["approval_id"]
     terms = json.loads(row["terms"]) if row["terms"] else None
     return dict(
-        id=MISSION, user_id=USER, title="Cancel Gym Membership", category="save",
+        id=MISSION, user_id=USER, account_id=ACCOUNT, title="Cancel Gym Membership", category="save",
         mission_type="cancel_subscription", merchant="Demo Fitness", status=row["status"],
         progress=progress, currency="USD", estimated_annual_savings_cents=(terms or {}).get("monthly_price_cents", 5000)*12,
         potential_recovery_cents=0, verified_recovery_cents=0, current_action=action,
