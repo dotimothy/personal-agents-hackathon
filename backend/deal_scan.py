@@ -115,8 +115,7 @@ def latest(db, user_id):
     return {"deals": [], "usage": empty_usage("Run a discovery scan to check the synthetic attendance register.")}
 
 
-def scan(db: sqlite3.Connection, user_id: str, offer=None, subscriptions=None):
-    initialize(db)
+def preview(user_id, offer=None, subscriptions=None):
     with FIXTURE.open(encoding="utf-8") as data:
         fixture = json.load(data)
     if fixture.get("user_id") != user_id:
@@ -127,6 +126,12 @@ def scan(db: sqlite3.Connection, user_id: str, offer=None, subscriptions=None):
     if subscriptions is not None:
         billed = {(sub["merchant"], sub["monthly_cents"]) for sub in subscriptions}
         snapshot["deals"] = [d for d in snapshot["deals"] if (d["merchant"], d["current_monthly_cents"]) in billed]
+    return snapshot
+
+
+def scan(db: sqlite3.Connection, user_id: str, offer=None, subscriptions=None):
+    initialize(db)
+    snapshot = preview(user_id, offer, subscriptions)
     db.execute("""INSERT INTO auto_discovery(user_id,snapshot) VALUES(?,?)
         ON CONFLICT(user_id) DO UPDATE SET snapshot=excluded.snapshot
         WHERE auto_discovery.snapshot != excluded.snapshot""", (user_id, json.dumps(snapshot, sort_keys=True)))

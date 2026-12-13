@@ -38,3 +38,9 @@ For a live round trip, have the consenting tester ask “How much have you saved
 The local API shows aggregate outbound states for this demo database at `http://127.0.0.1:8000/integrations/health`. An `accepted` reply has a provider message ID. A `paused` reply needs operator review. Check Photon’s API Activities and Event Deliveries for the corresponding send or webhook.
 
 To exercise approval with an active synthetic membership, ask “Cancel my gym membership” from the linked phone and review the fee and effective date. Reply with the exact revision-bearing command shown. The dashboard should show a verified cancellation, $600 projected annual savings, and $0 recovered cash. For a repeat run, start the launcher with `RECOUP_DATA_DIR` set to a new directory.
+
+## Transaction-First Demo
+
+Run `./demo.sh` from the configured checkout. It verifies the linked direct conversation against the number in the private `.recoup/demo-recipient` file (or `RECOUP_DEMO_RECIPIENT`, in international format), starts or reuses the dashboard and Photon gateway, and queues every transaction in the synthetic ledger. After Photon accepts the message, the participant can reply “save me money” to start the run on the Game Board. A subsequent deliberate launch after acceptance sends a new invitation. An outstanding invitation reuses its delivery key.
+
+Use `./demo.sh --preview` to verify the linked number and print the exact ledger on an initialized demo database. The preview sends no message.

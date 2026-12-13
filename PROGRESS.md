@@ -74,3 +74,9 @@ The chat scan returns preliminary findings immediately. A background worker pass
 Open the Game Board and choose **Save Me Money**, ask the same question in chat, or send it through a linked Photon conversation. **Follow Live Run** opens the board from chat. The sponsor panel updates across open dashboards and retains the latest run after a refresh. Select any sponsor to see its recorded action and timestamp. The result is potential annual plan savings.
 
 Photon identifies linked inbound messages, OpenAI routes savings requests, smol Machines checks recurring payments, Notte reads the current public offer, and TraceRoot supplies the scan trace ID when available. Each step reports its actual execution or local fallback. Scheduled Auto Mode scans retain their separate overview. Roboto is bundled locally, and the explorer saving a coin appears in the navigation and browser icon.
+
+### Agent Messaging And Demo Launch
+
+Live web and Photon turns use the OpenAI Responses API to compose replies from the account ledger, recent conversation, run evidence, gym terms, refund status and settings. The agent can request a one-time scan, surface membership terms, or compare a purchase using the wallet calculator. The authorization receipt and literal revision-bound approval remain in the workflow. Offline conversations retain the local adapter.
+
+Run `./demo.sh` to send all demo transactions via the verified linked Photon conversation. The invitation itself leaves savings scans idle. A participant’s reply starts the live Game Board workflow. See PHOTON.md for the preview and private recipient configuration.

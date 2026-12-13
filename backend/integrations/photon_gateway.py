@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import os
 import time
 from contextlib import asynccontextmanager
 
@@ -59,7 +60,7 @@ def prepare_one(binding):
         lease = int(time.time()) + 45
         args = (binding, row["message_id"])
         db.execute("UPDATE photon_incoming SET leased_until=? WHERE binding=? AND message_id=?", (lease, *args))
-    route = conversation.route_message(row["content"])
+    route = conversation.route_message(row["content"], channel="photon")
     with store.database(write=True) as db:
         claimed = db.execute("DELETE FROM photon_incoming WHERE binding=? AND message_id=? AND leased_until=?",
                              (*args, lease)).rowcount
@@ -146,9 +147,14 @@ async def lifespan(app):
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
 
+def runtime_id(config):
+    return hashlib.sha256(f"{identity(config)}:{store.path()}".encode()).hexdigest()
+
+
 @app.get("/health")
-def health():
-    return {"status": "ready"}
+def health(request: Request):
+    return {"status": "ready", "runtime": runtime_id(request.app.state.config),
+            "providers": os.getenv("RECOUP_PROVIDERS") == "1"}
 
 
 @app.post("/webhooks/photon")

@@ -145,6 +145,15 @@ def message(db, role, content):
     return db.execute("INSERT INTO messages(role,content,timestamp) VALUES(?,?,?)", (role, content, now())).lastrowid
 
 
+def local_chat_cutoff(db):
+    if os.getenv("RECOUP_PHOTON_ENABLED") == "1":
+        return 0
+    row = db.execute("""SELECT json_extract(payload, '$.through_id') FROM events
+                        WHERE user_id=? AND type='message.history_cleared'
+                        ORDER BY event_id DESC LIMIT 1""", (USER,)).fetchone()
+    return row[0] if row else 0
+
+
 def evidence(db, source, observed, reference=None):
     return db.execute(
         "INSERT INTO evidence(mission_id,source,timestamp,observed_state,confirmation_reference) VALUES(?,?,?,?,?)",

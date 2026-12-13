@@ -1,0 +1,143 @@
+"""Launch the messaging demo and invite the linked participant to start a savings run."""
+import argparse
+import http.client
+import json
+import os
+import re
+import sqlite3
+import subprocess
+import sys
+import time
+from pathlib import Path
+from uuid import uuid4
+
+from backend import card_chat, discovery, store
+from backend.integrations import photon_config, photon_gateway, photon_protocol
+from scripts.serve import LOCAL_HTTP, ROOT, stop, wait_ready
+
+
+def photon_read(config, resource):
+    conn = http.client.HTTPSConnection("api.photon.codes", timeout=6)
+    try:
+        conn.request("GET", f"/v1/projects/{config.project_id}/{resource}", headers={
+            "Authorization": "Bearer " + config.api_key, "Photon-Version": photon_protocol.VERSION})
+        response = conn.getresponse()
+        if response.status != 200:
+            raise ValueError(f"Photon could not verify the recipient (HTTP {response.status}).")
+        return json.loads(response.read(65536))
+    finally:
+        conn.close()
+
+
+def verify_recipient(config, phone, read=photon_read):
+    if not re.fullmatch(r"\+[1-9][0-9]{7,14}", phone):
+        raise ValueError("Use an international phone number including its country code.")
+    space = read(config, f"spaces/{config.space_id}")
+    peer = read(config, f"spaces/{config.space_id}/participants/{config.peer_id}")
+    platform = space.get("platform")
+    if (space.get("id") != config.space_id or space.get("projectId") != config.project_id
+            or space.get("kind") != "direct" or platform not in {"sms", "imessage", "whatsapp", "whatsapp_business"}
+            or (space.get("participantIds") and set(space["participantIds"]) != {config.agent_id, config.peer_id})
+            or peer.get("id") != config.peer_id or peer.get("projectId") != config.project_id
+            or peer.get("kind") != "human" or peer.get("platform") != platform or peer.get("handle") != phone):
+        raise ValueError("The requested number does not match the linked Photon direct conversation. See PHOTON.md.")
+    return platform
+
+
+def transaction_message(db):
+    rows = list(discovery.transactions(db, store.USER))
+    heading = f"Hi, it’s Recoup. Here are all {len(rows)} transactions in your demo account, newest first."
+    lines = []
+    for row in rows:
+        value = card_chat.money(row["amount_cents"])
+        if row["currency"] != "USD":
+            value = row["currency"] + " " + value.replace("$", "")
+        lines.append(f"{row['posted_on']} · {row['merchant']} · {value}")
+    return "\n".join([heading, *lines, "", "Reply “save me money” and I’ll start checking your bills. You can follow the run on the Game Board."])
+
+
+def enqueue(config):
+    binding = photon_gateway.identity(config)
+    with store.database(write=True) as db:
+        pending = db.execute("""SELECT message_id FROM photon_replies WHERE binding=? AND message_id LIKE 'demo-start:%'
+                                AND state IN ('pending','sending') ORDER BY reply_id DESC LIMIT 1""", (binding,)).fetchone()
+        if pending:
+            return pending[0]
+        key = "demo-start:" + uuid4().hex
+        message_id = store.message(db, "assistant", transaction_message(db))
+        db.execute("INSERT INTO photon_replies(binding,event_id,message_id,reply_id) VALUES(?,?,?,?)",
+                   (binding, key, key, message_id))
+        store.event(db, "message.created", {"message_id": message_id, "channel": "photon"})
+        return key
+
+
+def ready(url):
+    try:
+        with LOCAL_HTTP.open(url, timeout=2) as response:
+            return response.status == 200
+    except OSError:
+        return False
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--preview", action="store_true", help="Verify the recipient and print the message without sending")
+    args = parser.parse_args()
+    os.environ["RECOUP_PHOTON_ENABLED"] = "1"
+    directory = Path(os.getenv("RECOUP_DATA_DIR", ROOT / ".recoup"))
+    os.environ.setdefault("RECOUP_DB_PATH", str(directory / "recoup.sqlite3"))
+    config = photon_config.load_config()
+    if not config:
+        raise ValueError("Complete the private Photon configuration in PHOTON.md.")
+    recipient_file = ROOT / ".recoup/demo-recipient"
+    phone = os.getenv("RECOUP_DEMO_RECIPIENT") or (recipient_file.read_text().strip() if recipient_file.exists() else "")
+    platform = verify_recipient(config, phone)
+    if args.preview:
+        with store.database() as db:
+            print(transaction_message(db))
+        return
+
+    web = "http://127.0.0.1:" + os.getenv("RECOUP_WEB_PORT", "3000")
+    gateway = "http://127.0.0.1:" + os.getenv("RECOUP_PHOTON_PORT", "8002") + "/health"
+    launcher = None
+    try:
+        if not ready(gateway):
+            launcher = subprocess.Popen([sys.executable, "scripts/serve.py", "--photon", "--providers"])
+            wait_ready(launcher, gateway, directory / "photon.log")
+        with LOCAL_HTTP.open(gateway, timeout=3) as response:
+            health = json.load(response)
+        if health.get("runtime") != photon_gateway.runtime_id(config) or not health.get("providers"):
+            raise RuntimeError("The running gateway uses another database, conversation, or launch mode. "
+                               "Start this checkout with ./run.sh --photon --providers.")
+        if not ready(web):
+            raise RuntimeError("The Game Board is unavailable.")
+        key = enqueue(config)
+        print(f"Game Board: {web}\nWaiting for Photon to accept the {platform} message to …{phone[-4:]}.", flush=True)
+        deadline = time.monotonic() + 30
+        while True:
+            with store.database() as db:
+                state = db.execute("SELECT state FROM photon_replies WHERE binding=? AND message_id=?",
+                                   (photon_gateway.identity(config), key)).fetchone()[0]
+            if state == "accepted":
+                print("Photon accepted the transaction list. Reply “save me money” from the linked phone to start the run.", flush=True)
+                break
+            if state == "paused":
+                raise RuntimeError("Photon paused this send. Check project delivery activity for the channel and recipient.")
+            if time.monotonic() >= deadline:
+                print("The message is still queued. The gateway retries it using the same delivery key.", flush=True)
+                break
+            time.sleep(.3)
+        if launcher:
+            launcher.wait()
+    finally:
+        if launcher:
+            stop(launcher)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        pass
+    except (OSError, http.client.HTTPException, sqlite3.Error, ValueError, RuntimeError) as exc:
+        sys.exit(str(exc))

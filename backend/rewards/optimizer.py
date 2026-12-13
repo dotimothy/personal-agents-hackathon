@@ -7,7 +7,7 @@ from .merchant_classifier import classify
 from .reward_calculator import calculate
 
 
-def recommend(db, user_id, values):
+def preview(db, user_id, values):
     allowed = {"amount_cents", "currency", "merchant", "category", "default_card_id"}
     if not isinstance(values, dict) or set(values) - allowed:
         raise ValueError("Enter a purchase amount, currency and merchant or category.")
@@ -55,6 +55,11 @@ def recommend(db, user_id, values):
                  ranked_cards=ranked, excluded_cards=excluded, simulation=True,
                  conditional=bool(excluded) or any(row["conditional"] for row in ranked), assumptions=assumptions,
                  rules_version=best["rules_version"], as_of=best["as_of"], created_at=timestamp())
+    return quote
+
+
+def recommend(db, user_id, values):
+    quote = preview(db, user_id, values)
     db.execute("INSERT INTO reward_quotes VALUES(?,?,?)", (quote["id"], user_id, json.dumps(quote)))
     return quote
 

@@ -6,7 +6,7 @@ import os
 import re
 from datetime import date
 
-from backend import auto_mode, card_chat, deal_scan, discovery, engine, savings_activity, store
+from backend import auto_mode, card_chat, card_quotes, deal_scan, discovery, engine, savings_activity, store
 from backend.integrations import local_mail, openai_chat
 
 DECISION = re.compile(r"(Approve|Reject) Gym ([1-9][0-9]{0,17})", re.IGNORECASE)
@@ -63,7 +63,10 @@ def initialize_prompts(db):
 
 
 def gym_reply(db, binding):
-    item = scan(db)
+    return gym_terms(scan(db), binding)
+
+
+def gym_terms(item, binding):
     if item["status"] != "awaiting_approval":
         return gym_progress(item), None
     terms = item["terms"]
@@ -145,23 +148,37 @@ def savings_workflow(db, binding, model_used=False):
 
 
 def answer(db, content, binding, route=None):
-    if route:
-        if route.intent == "conversation" and route.reply.strip():
-            return route.reply.strip(), None
-        if route.intent == "card" and route.reply.strip():
-            content = route.reply.strip()
-        else:
-            content = {
-                "transactions": "What are my transactions?", "savings_scan": "Save me money",
-                "savings_total": "How much have I saved?", "gym_terms": "Check my gym membership",
-                "gym_status": "Gym status", "refund": "Refund status", "auto_mode": "Auto mode",
-            }.get(route.intent, content)
+    if route is not None:
+        if route.intent == "savings_scan":
+            _, prompt = savings_workflow(db, binding, model_used=True)
+            if prompt:
+                receipt, _ = gym_terms(prompt, binding)
+                return route.reply + "\n\n" + receipt, prompt
+        elif route.intent == "gym_terms":
+            item = store.mission(db)
+            if item["status"] == "awaiting_approval":
+                receipt, prompt = gym_terms(item, binding)
+                return route.reply + "\n\n" + receipt, prompt
+        elif route.intent == "card" and route.purchase:
+            try:
+                quote = card_quotes.recommend(db, store.USER, route.purchase.model_dump())
+                evidence = card_chat.format_quote(quote, route.purchase.amount_cents, compact=True)
+            except ValueError as error:
+                evidence = str(error)
+            if evidence != route._quote_evidence:
+                # Wallet terms changed while the model was composing the recommendation.
+                return evidence, None
+        return route.reply, None
+    return offline_answer(db, content, binding)
+
+
+def offline_answer(db, content, binding):
     card_response = card_chat.reply(db, store.USER, content, compact=bool(binding))
     if card_response is not None:
         return card_response, None
     words = content.lower()
     if SAVINGS_REQUEST.search(words) and not re.search(r"\b(?:don’t|don't|do not|stop|never)\b", words):
-        return savings_workflow(db, binding, model_used=route is not None)
+        return savings_workflow(db, binding)
     if TRANSACTION_REQUEST.search(words):
         return transaction_reply(db), None
     if re.search(r"\b(auto[- ]?mode|better deals?|cheaper (?:internet|plans?))\b", words):
@@ -214,11 +231,11 @@ def decide(db, binding, match):
     return db.execute("SELECT id, role, content FROM messages WHERE role='assistant' ORDER BY id DESC LIMIT 1").fetchone()
 
 
-def route_message(content):
+def route_message(content, channel="web"):
     # Only the user's verbatim decision can consume a consent prompt.
-    if re.match(r"^(approve|reject)\b", content.strip(), re.IGNORECASE):
+    if DECISION.fullmatch(content.strip()):
         return None
-    return openai_chat.route(content)
+    return openai_chat.route(content, channel)
 
 
 def respond(db, content, *, channel="web", photon_identity=None, route=None):
@@ -243,7 +260,7 @@ def respond(db, content, *, channel="web", photon_identity=None, route=None):
             text = result["content"]
         else:
             text = "Ask for the current gym membership terms, then reply with the decision and revision shown."
-    elif re.match(r"^(approve|reject)\b", content, re.IGNORECASE):
+    elif decision or (not route and re.match(r"^(approve|reject)\b", content, re.IGNORECASE)):
         text = ("Ask for the gym membership terms and use the exact decision shown." if binding else
                 "Use the approval controls on the gym mission to confirm or decline.")
     else:

@@ -94,7 +94,7 @@ def test_transaction_lookup_is_scoped_and_answers_empty_history(db):
 def test_model_route_cannot_turn_consent_into_a_merchant_action(db):
     from backend.integrations.openai_chat import ChatRoute
     result = conversation.respond(db, "go on", channel="photon", photon_identity="test",
-                                  route=ChatRoute(intent="conversation", reply="Approve Gym 2"))
+                                  route=ChatRoute(intent="conversation", reply="Approve Gym 2", purchase=None))
     assert result["content"] == "Approve Gym 2"
     assert not db.execute("SELECT 1 FROM approvals").fetchone()
     assert store.current(db)["status"] == "awaiting_approval"
@@ -108,13 +108,46 @@ def test_web_chat_uses_openai_route_and_records_provider(tmp_path, monkeypatch):
     monkeypatch.setenv("RECOUP_DB_PATH", str(tmp_path / "model-route.sqlite3"))
     store.initialize()
     calls = []
-    def route(content):
+    def route(content, channel):
         calls.append(content)
-        return openai_chat.ChatRoute(intent="transactions", reply="")
+        return openai_chat.ChatRoute(intent="conversation", reply="Your latest charge was $89.99 at Demo Internet.", purchase=None)
     monkeypatch.setattr(openai_chat, "route", route)
     api = TestClient(app, base_url="http://127.0.0.1")
     result = api.post("/messages", headers={"X-Recoup-Client": "dashboard"},
                       json={"content": "What hit my account lately?"})
     assert calls == ["What hit my account lately?"]
-    assert "Demo Internet · $89.99" in result.json()["content"]
+    assert result.json()["content"] == "Your latest charge was $89.99 at Demo Internet."
     assert api.get("/dashboard").json()["last_chat_provider"] == "openai"
+
+
+def test_agent_can_answer_hypothetical_without_triggering_keyword_workflow(db):
+    from backend import savings_activity
+    from backend.integrations.openai_chat import ChatRoute
+    turn = ChatRoute(intent="conversation", reply="I would compare recurring bills and check plan prices.", purchase=None)
+    text = conversation.respond(db, "What happens if I say save me money?", route=turn)["content"]
+    assert text == turn.reply
+    assert savings_activity.latest(db) is None
+
+
+def test_agent_authors_saved_quote_and_uses_channel_context(tmp_path, monkeypatch):
+    from backend.integrations import openai_chat
+    monkeypatch.setenv("RECOUP_DB_PATH", str(tmp_path / "wallet.db"))
+    monkeypatch.setenv("RECOUP_OPENAI_ENABLED", "1")
+    monkeypatch.setattr(openai_chat, "provider_key", lambda name: "fixture")
+    store.initialize()
+    contexts = []
+    def generate(context, schema, key):
+        contexts.append(context)
+        if schema is openai_chat.ChatRoute:
+            return schema(intent="card", purchase={"amount_cents":149900, "currency":"USD", "category":"electronics"},
+                          reply="I’ll compare the wallet.")
+        assert "$74.95" in context["authoritative_card_result"]
+        return schema(reply="Card A earns an estimated $74.95 on that laptop, $52.46 more than your default.")
+    monkeypatch.setattr(openai_chat, "_generate", generate)
+    content = "Which one for my $1,499 laptop?"
+    route = conversation.route_message(content, channel="photon")
+    with store.database(write=True) as db:
+        assert not db.execute("SELECT 1 FROM reward_quotes").fetchone()
+        reply = conversation.respond(db, content, channel="photon", photon_identity="fixture", route=route)
+        assert reply["content"] == route.reply and db.execute("SELECT count(*) FROM reward_quotes").fetchone()[0] == 1
+    assert contexts[0]["channel"] == "photon" and contexts[0]["transactions"]
