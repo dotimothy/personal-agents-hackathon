@@ -71,9 +71,9 @@ h3 {
 .brand {
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 0 9px;
-  font-size: 38px;
+  gap: 5px;
+  padding: 0 3px;
+  font-size: 32px;
   letter-spacing: -2px;
   font-weight: bold;
 }
@@ -675,7 +675,11 @@ dialog::backdrop {
     padding: 22px 8px;
   }
   .brand {
-    font-size: 34px;
+    font-size: 27px;
+  }
+  .brand img {
+    width: 35px;
+    height: 40px;
   }
   nav button {
     font-size: 12px;
