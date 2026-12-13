@@ -30,10 +30,14 @@ The $1,499 electronics fixture ranks Card A at $74.95, Card B at $44.97, Card C 
 
 ## Remaining Work
 
-The next merchant workflows are the internet plan switch and the laptop price adjustment. Sponsor adapters, credential configuration, receipt ingestion, scheduled follow-ups, verified refund settlement, full reset controls and the broader evaluation suite remain open. Merchant execution currently covers the gym. Card recommendations are delivered synchronously using the local wallet.
+The internet plan switch and independent settlement of the laptop price adjustment remain open. Sponsor adapters, credential configuration, receipt ingestion, scheduled follow-ups, verified refund settlement, full reset controls and the broader evaluation suite remain open. Merchant execution currently covers the gym. Card recommendations are delivered synchronously using the local wallet.
 
 See the [quick start](README.md) for local commands and [the plan](PLAN.md) for acceptance criteria.
 
 ## Photon Messaging
 
 The opt-in Photon Beta webhook shares the dashboard conversation and revision-bound gym approvals. Local tests use signed synthetic events and capture the outbound reply. They cover replayed events, interrupted sends, scoped approvals, and a verified gym cancellation through Chromium. The focused Photon and conversation suite passed 37 tests; the full suite passed 69 tests and the existing browser scenarios. A real device round trip still needs a configured project, linked direct conversation and reachable HTTPS webhook. See [Photon Setup And Testing](PHOTON.md).
+
+## Default Email Provider
+
+The SQLite inbox is the primary email provider for both web chat and Photon demo launches. A seeded receipt, explicitly approved price-adjustment request and synthetic merchant reply persist in the demo database. Requests and replies are deduplicated. The refund stays pending until settlement can be independently verified.

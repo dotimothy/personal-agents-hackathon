@@ -110,6 +110,20 @@ def run(data, false_success):
                         assert totals["estimated_annual_savings_cents"] == annual
                         assert totals["verified_recovery_cents"] == totals["rewards_earned_cents"] == 0
                         print("PASS  My Cards and chat compared the same wallet. Estimated $74.95, additional $52.46, earned $0.")
+                    if false_success:
+                        page.get_by_role("button", name="Close", exact=True).click()
+                    page.get_by_role("button", name="Inbox", exact=True).click()
+                    approve_mail = page.get_by_role("button", name="Approve And Send Request", exact=True)
+                    expect(approve_mail).to_be_enabled()
+                    assert len(get(base + "/api/mail")["messages"]) == 1
+                    approve_mail.click()
+                    expect(page.get_by_text("Price Adjustment Update", exact=True)).to_be_visible(timeout=15000)
+                    mail = get(base + "/api/mail")
+                    assert mail["refund"]["status"] == "merchant_promised"
+                    assert [m["direction"] for m in mail["messages"]] == ["inbound", "outbound", "inbound"]
+                    assert get(base + "/api/dashboard")["verified_recovery_cents"] == 0
+                    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                    print("PASS  Local inbox retained receipt, approved request and merchant reply. Recovered cash $0.")
                     assert not external, f"Dashboard requested external URLs: {external}"
             print(f"PASS  Merchant readback {observed}, mission {mission['status']}, annual savings ${annual // 100}, recovered cash $0.")
         finally:

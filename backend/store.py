@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from backend import rewards
+from backend.integrations import local_mail
 from backend.discovery import gym_recurrence, import_demo_transactions
 
 MISSION = "gym_cancellation"
@@ -100,6 +101,7 @@ def initialize():
         conn.close()
     with database(write=True) as db:
         rewards.initialize(db, USER)
+        local_mail.initialize(db, USER)
         import_demo_transactions(db, USER)
         charges = gym_recurrence(db, USER)
         if not charges:

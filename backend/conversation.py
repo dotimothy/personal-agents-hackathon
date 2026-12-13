@@ -5,6 +5,7 @@ import json
 import re
 
 from backend import card_chat, engine, store
+from backend.integrations import local_mail
 
 DECISION = re.compile(r"(Approve|Reject) Gym ([1-9][0-9]{0,17})", re.IGNORECASE)
 
@@ -63,6 +64,14 @@ def answer(db, content, binding):
     if card_response is not None:
         return card_response, None
     words = content.lower()
+    if re.search(r"\b(refund|inbox|receipt|price adjustment)\b", words):
+        case = local_mail.state(db, store.USER)["refund"]
+        amount = card_chat.money(case["potential_recovery_cents"])
+        if case["status"] == "awaiting_approval":
+            return f"Your demo laptop receipt qualifies for a {amount} price adjustment. Review and approve the simulated email in Inbox.", None
+        if case["status"] == "awaiting_merchant":
+            return "Your request is in the local outbox. The demo merchant reply is pending.", None
+        return f"The demo merchant promised a {amount} price adjustment. Settlement is pending and recovered cash is $0.00.", None
     if any(word in words for word in ("saved", "saving", "recovered")):
         dashboard = store.dashboard(db)
         annual = card_chat.money(dashboard["estimated_annual_savings_cents"])

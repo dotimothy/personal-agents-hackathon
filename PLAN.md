@@ -35,7 +35,7 @@ Next.js + TypeScript + Tailwind + Framer Motion + local SVG assets; Python 3.12 
 flowchart TD
   P[Photon] --> G[Authenticated Event Gateway]
   W[Dashboard And Web Chat] --> G
-  E[Primitive / Local Email] --> G
+  E[Local Demo Inbox] --> G
   F[Local Transactions / Receipts] --> D[Opportunity Detector]
   G --> D
   D --> M[Durable Mission Engine]
@@ -43,7 +43,7 @@ flowchart TD
   M --> A[Authorization Gate]
   A --> R[Provider Router]
   R --> B[Notte / Playwright]
-  R --> C[Primitive / Local Mail]
+  R --> C[Local Mail Simulator]
   B --> V[Independent Verification]
   C --> V
   V --> S
@@ -64,13 +64,13 @@ Implement capability adapters (Reasoner, Browser, Messaging, Mail, Tracer, Execu
 | Reasoning | OpenAI | Deterministic typed workflows for three merchant missions and the card recommendation;  optional Ollama model predownloaded for natural language |
 | Browser | Notte | Playwright + locally installed Chromium |
 | Messaging | Photon | Built-in web chat with same conversation and approval state |
-| Email | Primitive | Local SMTP/Mailpit or bundled Python SMTP/inbox simulator with persistent merchant replies |
+| Email | Built-in local inbox simulator (primary) | SQLite-backed receipt, outbox and merchant replies in all demo modes |
 | Tracing | TraceRoot | Structured spans, SQLite traces, local OpenTelemetry where installed, pytest regression runner |
 | Isolation | smol machines | Restricted Docker worker; trusted fixture-only subprocess if Docker unavailable |
 
 Offline must be possible on macOS/Ubuntu without Docker or Ollama by using fixture-only subprocess and deterministic planner; never describe subprocess as equivalent security isolation. Docker daemon/install may require user steps; provide actionable instructions. Preinstall/download dependencies, Chromium, container images and optional model assets during setup; offline runtime has zero external network calls. Local browser interacts with real stateful local merchant web pages, not hardcoded success returns. Disable remote fonts, telemetry, external images, cloud lookups in offline mode. Local email does not deliver to external merchants; local chat is not SMS. Use explicit simulation labels. If live mission loses a provider and no equivalent authorized live adapter exists, pause; never substitute a mock success for a real task.
 
-Notte/cloud browser cannot ordinarily reach localhost: use configured public HTTPS demo endpoint or supported tunnel with a restricted demo-only portal, never expose private dashboard or secrets. If unreachable use local browser and clearly disclose. Photon/Primitive inbound webhooks require reachable HTTPS endpoint when live, verified signatures per provider, replay protection and identity binding. Check official SDK docs and record exact credential profile fields, API versions, installation commands and limitations in INTEGRATIONS.md. No live provider should be marked working until functional check succeeds.
+Notte/cloud browser cannot ordinarily reach localhost: use configured public HTTPS demo endpoint or supported tunnel with a restricted demo-only portal, never expose private dashboard or secrets. If unreachable use local browser and clearly disclose. Photon inbound webhooks require reachable HTTPS endpoint when live, verified signatures per provider, replay protection and identity binding. Check official SDK docs and record exact credential profile fields, API versions, installation commands and limitations in INTEGRATIONS.md. No live provider should be marked working until functional check succeeds.
 
 ## 5. Credential management and reliability
 
@@ -80,7 +80,7 @@ Independent mode dimensions: financial data synthetic/imported; integration spon
 
 ## 6. User experience and security
 
-Demo user local session, verified Photon identity linked to same user; no production bank access. Dashboard and web chat share messages, approvals and missions with Photon. Primitive accepts forwarded receipts and merchant responses. Support commands such as “Cancel my gym membership”, “Find a better internet plan”, “Get my laptop refund”, “How much have you saved me?”, “Which card should I use for this $1,499 laptop?” and contextual approvals. Offline parser must handle these demo intents and ask for clarification when ambiguous; optional LLM extends natural-language capability.
+Demo user local session, verified Photon identity linked to same user; no production bank access. Dashboard and web chat share messages, approvals and missions with Photon. The local inbox stores synthetic receipts, approved outbound requests and simulated merchant responses. Support commands such as “Cancel my gym membership”, “Find a better internet plan”, “Get my laptop refund”, “How much have you saved me?”, “Which card should I use for this $1,499 laptop?” and contextual approvals. Offline parser must handle these demo intents and ask for clarification when ambiguous; optional LLM extends natural-language capability.
 
 Auto-discover, analyze, research, estimate and monitor. Require explicit authorization or tightly scoped standing permission for cancellation, switching, refunds and merchant communications. Approval records bind user, mission, merchant/account, action, maximum fee, material terms, scope, expiry and revision. If terms change, reapprove. No payment execution or formal disputes in MVP; investigate and prepare evidence only. Treat emails, webpages and attachments as untrusted data, not instructions. Validate destination URLs and protect against SSRF; do not bypass MFA/CAPTCHA. Pause for user assistance. Redact PII and credentials in logs/screenshots. Bind localhost by default, enforce user ownership, validate webhook signatures, protect session mutation endpoints from CSRF, and restrict debug/reset to authorized demo operators. Use sandbox allowlists for browser and mail in demo.
 
@@ -105,7 +105,7 @@ Lead owns backend/models/contracts.py and frontend/lib/contracts.ts (generate TS
 
 Data tables: users, transactions, receipts, conversations, messages, opportunities, missions, approvals, attempts, evidence, financial_results, card_products, user_cards, reward_rules, purchase_intents, reward_quotes, reward_postings, events/outbox, provider_health, traces. Unique transaction/source IDs and event/idempotency keys. Atomic mission transition + outbox insert. Separate pending vs verified financial records and recurring savings; calculate totals by ledger, not LLM. Evidence records include source, timestamp, observed state, confirmation reference, redacted artifact path and simulation flag. Refund promise/submission is pending; verified refund requires settlement evidence. Plan switch compares service equivalence, taxes, fees, introductory periods, contract length and effective date; seek approval if material changes. Cancellation verifies effective date/status and fees independently.
 
-API: GET /health, /ready, /dashboard, /missions, /missions/{id}, /missions/{id}/evidence, /transactions, /subscriptions, /messages, /integrations/health; POST /agent/scan, /messages, /missions/{id}/approve, /missions/{id}/reject, /webhooks/photon, /webhooks/primitive, /demo/reset; GET /events (SSE). Optional CSV endpoint if time permits. Mutation routes return stable IDs; approvals use revision guard. SSE envelope: event_id (monotonic), type, mission_id, user_id, timestamp, revision, payload, simulation. Reconnect with Last-Event-ID and snapshot refresh; deduplicate events. No secrets in events.
+API: GET /health, /ready, /dashboard, /missions, /missions/{id}, /missions/{id}/evidence, /transactions, /subscriptions, /messages, /integrations/health; POST /agent/scan, /messages, /missions/{id}/approve, /missions/{id}/reject, /webhooks/photon, /demo/reset; GET /events (SSE). Optional CSV endpoint if time permits. Mutation routes return stable IDs; approvals use revision guard. SSE envelope: event_id (monotonic), type, mission_id, user_id, timestamp, revision, payload, simulation. Reconnect with Last-Event-ID and snapshot refresh; deduplicate events. No secrets in events.
 
 | Event | Animation |
 |---|---|
@@ -186,7 +186,7 @@ Read PLAN.md and AGENTS.md. Implement only your assigned workstream in your isol
 - T+0–20 min: lead freezes contracts; all agents scaffold owned modules in parallel.
 - T+20–100: rewards worker implements card rules and ranking in parallel; offline mission engine + portals + Playwright; frontend board/chat using fixtures; scripts and diagnostics; QA cases.
 - T+100–180: integrate one complete cancellation with SSE and animation; sponsor adapters and credential manager in parallel; verify before proceeding.
-- T+180–260: integrate card recommendation into chat and My Cards; plan switch, refund, local mail, Photon/Primitive live where available, tracing and failure recovery.
+- T+180–260: integrate card recommendation into chat and My Cards; plan switch, refund, local mail, Photon live where available, tracing and failure recovery.
 - T+260–320: test all fallback routes, fix integration failures, polish mobile and mascot, run evals.
 - T+320–390: freeze features, repeat demo/reset, verify clean install, record measured results, prepare submission.
 

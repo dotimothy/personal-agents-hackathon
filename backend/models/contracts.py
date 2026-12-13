@@ -8,6 +8,11 @@ class Revision(BaseModel):
     revision: int = Field(ge=1)
 
 
+class MailApproval(BaseModel):
+    model_config = {"extra": "forbid"}
+    revision: int = Field(strict=True, ge=1)
+
+
 class MessageInput(BaseModel):
     content: str = Field(min_length=1, max_length=2000)
 

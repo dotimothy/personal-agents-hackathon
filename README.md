@@ -15,6 +15,10 @@ Setup needs internet access on first use to provision Python 3.12, locked Python
 
 The launcher uses three loopback ports. Set `RECOUP_WEB_PORT`, `RECOUP_API_PORT`, and `RECOUP_MERCHANT_PORT` to override 3000, 8000, and 8001. SQLite data and service logs persist in `.recoup/`. To try a fresh simulation, set `RECOUP_DATA_DIR` to a new empty directory when launching.
 
+## Test The Local Inbox
+
+Open **Inbox** on the dashboard. The simulated receipt shows a $1,499 laptop eligible for a $200 adjustment. Select **Approve And Send Request** to send the request to the local merchant simulator. The reply is saved across restarts. Recovered cash stays at $0 pending settlement. Both offline and Photon modes use this built-in SQLite mailbox without an email provider account. All addresses in this workflow are simulated.
+
 ## Verify The Demo
 
 ```sh
@@ -26,6 +30,6 @@ The end-to-end check starts all three services on temporary ports with fresh dat
 
 ## Implementation Scope
 
-This milestone uses synthetic data, one local demo user, web chat and a controlled gym portal. The internet plan switch, laptop refunds, sponsor integrations and live merchant accounts are outside this first implementation. My Cards and chat share an offline rewards calculator. Try “Which card should I use for a $1,499 laptop?” to rank four fictional cards, compare the result with your default, and save the quote. See [the implementation plan](PLAN.md) for the full specification.
+This milestone uses synthetic data, one local demo user, web chat and a controlled gym portal. The internet plan switch, refund settlement and live merchant accounts are outside this first implementation. My Cards and chat share an offline rewards calculator. Try “Which card should I use for a $1,499 laptop?” to rank four fictional cards, compare the result with your default, and save the quote. See [the implementation plan](PLAN.md) for the full specification.
 
 For the deceptive confirmation scenario, launch against a fresh `RECOUP_DATA_DIR` with `RECOUP_GYM_FALSE_SUCCESS=1`. After approval, the portal displays confirmation, the membership readback shows active, and Recoup pauses with zero savings. Set `RECOUP_GYM_HIDDEN_FEE=1` to exercise the final fee check instead. Debug data is available locally at `GET /missions/gym_cancellation/traces` on the API port.

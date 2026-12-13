@@ -9,9 +9,15 @@ from fastapi.responses import StreamingResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from backend import card_quotes, conversation, engine, rewards, store
-from backend.models.contracts import CardEdit, CardInput, Dashboard, MessageInput, Mission, PurchaseInput, Revision
+from backend.integrations import local_mail
+from backend.models.contracts import MailApproval, CardEdit, CardInput, Dashboard, MessageInput, Mission, PurchaseInput, Revision
 
 log = logging.getLogger(__name__)
+
+
+def process_local_mail():
+    with store.database(write=True) as db:
+        local_mail.process_pending(db, store.USER)
 
 
 async def worker(stop, adapter):
@@ -20,6 +26,10 @@ async def worker(stop, adapter):
             await asyncio.to_thread(engine.tick, adapter)
         except Exception:
             log.error("Local mission worker could not access the demo store.")
+        try:
+            await asyncio.to_thread(process_local_mail)
+        except Exception:
+            log.error("Local mailbox worker could not process pending mail.")
         try:
             await asyncio.wait_for(stop.wait(), timeout=0.4)
         except TimeoutError:
@@ -61,12 +71,15 @@ def health():
 
 @app.get("/integrations/health")
 def integration_health():
+    with store.database() as db:
+        mailbox = local_mail.state(db, store.USER)
+    email = {"provider": mailbox["provider"], "simulation": True, "status": "ready"}
     if os.environ.get("RECOUP_PHOTON_ENABLED") != "1":
-        return {"messaging": "web_chat", "photon": {"enabled": False}}
+        return {"messaging": "web_chat", "photon": {"enabled": False}, "email": email}
     with store.database() as db:
         table = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='photon_replies'").fetchone()
         counts = dict(db.execute("SELECT state, COUNT(*) FROM photon_replies GROUP BY state")) if table else {}
-    return {"messaging": "photon", "photon": {"enabled": True, "outbound": counts}}
+    return {"messaging": "photon", "photon": {"enabled": True, "outbound": counts}, "email": email}
 
 
 @app.get("/ready")
@@ -150,6 +163,21 @@ def transactions():
     with store.database() as db:
         rows = db.execute("SELECT * FROM transactions WHERE user_id=? ORDER BY posted_on DESC", (store.USER,))
         return [dict(row, simulation=True) for row in rows]
+
+
+@app.get("/mail")
+def mailbox_view():
+    with store.database() as db:
+        return local_mail.state(db, store.USER)
+
+
+@app.post("/mail/refund-request", dependencies=[Depends(mutation)])
+def request_price_adjustment(approval: MailApproval):
+    with store.database(write=True) as db:
+        try:
+            return local_mail.send_request(db, store.USER, approval.revision)
+        except local_mail.Conflict as exc:
+            raise HTTPException(409, str(exc)) from exc
 
 
 @app.get("/messages")
