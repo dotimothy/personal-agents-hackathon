@@ -237,3 +237,53 @@ def test_linked_cancellation_skips_manual_review_by_default(tmp_path, monkeypatc
         assert plan["channel"] == "photon" and plan["status"] == "queued"
         assert [step["status"] for step in plan["timeline"]] == ["scanning", "queued"]
         assert store.current(db)["status"] == "waiting"
+
+
+def test_signed_whatsapp_request_through_verified_merchant_and_reply(portal, tmp_path, monkeypatch):
+    import sqlite3
+    import time
+    from backend import api
+
+    monkeypatch.setenv("RECOUP_DB_PATH", str(tmp_path / "mission.sqlite3"))
+    monkeypatch.delenv("RECOUP_DEMO_AUTO_APPROVE", raising=False)
+    monkeypatch.setenv("RECOUP_OPENAI_ENABLED", "0")
+    monkeypatch.setenv("RECOUP_PROVIDERS", "0")
+    monkeypatch.setattr(gateway.photon_config, "load_config", lambda: CONFIG)
+    outbound = []
+
+    def capture(config, content, key):
+        outbound.append(content)
+        return identifier("msg", 50 + len(outbound))
+
+    monkeypatch.setattr(protocol, "send_reply", capture)
+    payload = event("Cancel my old home services")
+    payload["source"] = "whatsapp.photon"
+    message = payload["data"]["object"]
+    for entity in (message, message["sentBy"], message["receivedBy"], message["space"]):
+        entity["platform"] = "whatsapp"
+
+    with portal() as merchant_db, TestClient(api.app, base_url="http://127.0.0.1") as dashboard, TestClient(gateway.app) as ingress:
+        message["createdAt"] = datetime.now(UTC).isoformat()
+        raw, headers = signed(payload)
+        for _ in range(2):
+            assert ingress.post("/webhooks/photon", content=raw, headers=headers).status_code == 200
+
+        deadline = time.monotonic() + 25
+        while time.monotonic() < deadline:
+            snapshot = dashboard.get("/dashboard").json()
+            plan = snapshot["move_plan"]
+            with store.database() as db:
+                pending = db.execute("SELECT count(*) FROM photon_replies WHERE state!='accepted'").fetchone()[0]
+            if plan and plan["status"] == "old_cancelled" and pending == 0:
+                break
+            time.sleep(0.1)
+        else:
+            pytest.fail(f"Move did not finish: state={plan and plan['status']}, pending replies={pending}")
+
+        assert snapshot["demo_auto_approve"] and plan["channel"] == "photon"
+        assert [step["status"] for step in plan["timeline"]] == ["scanning", "queued", "executing", "old_cancelled"]
+        assert [frame["stage"] for frame in snapshot["cancellation_frames"]] == ["Cancellation Review", "Cancellation Receipt"]
+        assert any("confirmed" in text and "end orders" in text for text in outbound)
+        with sqlite3.connect(merchant_db) as db:
+            assert db.execute("SELECT service,action FROM move_changes ORDER BY service").fetchall() == [
+                ("electricity", "end"), ("internet", "end")]
