@@ -2,9 +2,9 @@ import type { NextRequest } from "next/server";
 
 export const dynamic = "force-dynamic";
 const readPaths =
-  /^(?:dashboard|messages|events|transactions|cards(?:\/products)?|rewards\/history|missions\/[A-Za-z0-9_-]+\/evidence)$/;
+  /^(?:dashboard|mail|messages|events|transactions|cards(?:\/products)?|rewards\/history|missions\/[A-Za-z0-9_-]+\/evidence)$/;
 const writePaths =
-  /^(?:messages|cards|rewards\/recommend|agent\/scan|missions\/[A-Za-z0-9_-]+\/(?:approve|reject))$/;
+  /^(?:messages|mail\/refund-request|cards|rewards\/recommend|agent\/scan|missions\/[A-Za-z0-9_-]+\/(?:approve|reject))$/;
 type Context = { params: Promise<{ path: string[] }> };
 
 async function proxy(req: NextRequest, { params }: Context) {

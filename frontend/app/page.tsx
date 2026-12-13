@@ -13,6 +13,7 @@ import {
   LayoutGrid,
   Receipt,
   MessageCircle,
+  Mail,
   Search,
   Send,
   Settings,
@@ -22,6 +23,7 @@ import {
   Vault,
   X,
 } from "lucide-react";
+import { Inbox } from "./inbox";
 import { MyCards } from "./my-cards";
 import { Board } from "./board";
 import {
@@ -38,6 +40,7 @@ const nav = [
   { name: "Game Board", icon: LayoutGrid },
   { name: "Agent Missions", icon: Flag },
   { name: "Your Vault", icon: Vault },
+  { name: "Inbox", icon: Mail },
   { name: "My Cards", icon: CreditCard },
   { name: "Transactions", icon: Receipt },
   { name: "Settings", icon: Settings },
@@ -267,7 +270,8 @@ export default function Page() {
     setDialog("Message Recoup");
   };
   const pickSpace = (space: string) => {
-    if (space === "Rewards Center") setView("My Cards");
+    if (space === "Refunds") setView("Inbox");
+    else if (space === "Rewards Center") setView("My Cards");
     else if (space === "Your Vault") setView("Your Vault");
     else if (
       space === "Gym" ||
@@ -447,6 +451,7 @@ export default function Page() {
                 ) && <p>Verified mission outcomes will appear here.</p>}
             </section>
           )}
+          {view === "Inbox" && <Inbox />}
           {view === "My Cards" && (
             <MyCards
               lastMessageId={messages.at(-1)?.id}
@@ -499,6 +504,10 @@ export default function Page() {
                 <div>
                   <dt>Messaging</dt>
                   <dd>{data?.photon_enabled ? "Photon And Web Chat" : "Local Web Chat"}</dd>
+                </div>
+                <div>
+                  <dt>Primary Email Provider</dt>
+                  <dd>Local Mail Simulator</dd>
                 </div>
                 <div>
                   <dt>Financial Data</dt>

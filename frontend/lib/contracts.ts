@@ -108,3 +108,33 @@ export interface CardQuote {
     assumptions: string[];
   }[];
 }
+
+export interface MailMessage {
+  id: number;
+  direction: string;
+  sender: string;
+  recipient: string;
+  subject: string;
+  body: string;
+  created_at: string;
+}
+
+export interface Mailbox {
+  provider: "local_mail";
+  simulation: true;
+  messages: MailMessage[];
+  refund: {
+    id: string;
+    status: "awaiting_approval" | "awaiting_merchant" | "merchant_promised";
+    revision: number;
+    merchant: string;
+    receipt_reference: string;
+    destination: string;
+    currency: "USD";
+    purchase_price_cents: number;
+    eligible_price_cents: number;
+    max_fee_cents: number;
+    potential_recovery_cents: number;
+    verified_recovery_cents: number;
+  };
+}
