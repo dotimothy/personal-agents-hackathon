@@ -2,9 +2,9 @@ import type { NextRequest } from "next/server";
 
 export const dynamic = "force-dynamic";
 const readPaths =
-  /^(?:dashboard|messages|events|transactions|missions\/[A-Za-z0-9_-]+\/evidence)$/;
+  /^(?:dashboard|messages|events|transactions|cards(?:\/products)?|rewards\/history|missions\/[A-Za-z0-9_-]+\/evidence)$/;
 const writePaths =
-  /^(?:messages|agent\/scan|missions\/[A-Za-z0-9_-]+\/(?:approve|reject))$/;
+  /^(?:messages|cards|rewards\/recommend|agent\/scan|missions\/[A-Za-z0-9_-]+\/(?:approve|reject))$/;
 type Context = { params: Promise<{ path: string[] }> };
 
 async function proxy(req: NextRequest, { params }: Context) {
@@ -12,9 +12,14 @@ async function proxy(req: NextRequest, { params }: Context) {
   if (!/^(?:localhost|127\.0\.0\.1)(?::\d+)?$/.test(host))
     return new Response(null, { status: 403 });
   const route = (await params).path.join("/");
-  const writing = req.method === "POST";
-  if (!(writing ? writePaths : readPaths).test(route))
-    return new Response(null, { status: 404 });
+  const writing = req.method !== "GET";
+  const cardChange = req.method === "PATCH" || req.method === "DELETE";
+  const allowed = cardChange
+    ? /^cards\/[A-Za-z0-9_-]+$/
+    : writing
+      ? writePaths
+      : readPaths;
+  if (!allowed.test(route)) return new Response(null, { status: 404 });
   const headers = new Headers();
   if (writing) {
     const origin = req.headers.get("origin");
@@ -60,4 +65,4 @@ async function proxy(req: NextRequest, { params }: Context) {
     );
   }
 }
-export { proxy as GET, proxy as POST };
+export { proxy as GET, proxy as POST, proxy as PATCH, proxy as DELETE };
