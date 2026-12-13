@@ -2,6 +2,7 @@ import { useState, useRef, useCallback, useEffect } from "react";
 import { CalendarClock, ClipboardCheck, Eye, ScanLine } from "lucide-react";
 import {
   money,
+  titleCase,
   request,
   type AutoModeState,
   type Mission,
@@ -332,7 +333,7 @@ export function AutoMode({ gym, subscriptions }: { gym?: Mission; subscriptions:
             {state.deals.length ? (
               state.deals.map((deal) => (
                 <article key={deal.merchant + deal.title}>
-                  <b>{deal.title}</b>
+                  <b>{titleCase(deal.title)}</b>
                   <small>{deal.merchant}</small>
                   <dl className="terms">
                     <div>

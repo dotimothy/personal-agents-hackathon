@@ -31,6 +31,7 @@ import {
   request,
   money,
   label,
+  titleCase,
   type Dashboard,
   type Evidence,
   type Message,
@@ -90,7 +91,7 @@ function MissionCard({
         </span>
         <span>{m.merchant}</span>
       </div>
-      <h3>{m.title}</h3>
+      <h3>{titleCase(m.title)}</h3>
       <span
         className={"status " + (m.status === "completed" ? "verified" : "")}
       >
@@ -427,13 +428,13 @@ export default function Page() {
             <section className="panel detail scan-overview">
               <div className="section-heading">
                 <h2>Auto Mode · {data.auto_scan.enabled ? "On" : "Off"}</h2>
-                <button className="quiet" onClick={() => setView("Settings")}>Manage settings</button>
+                <button className="quiet" onClick={() => setView("Settings")}>Manage Settings</button>
               </div>
               {data.auto_scan.latest_notice && <p role="status">{data.auto_scan.latest_notice}</p>}
               <dl className="terms">
-                <div><dt>Notte · Offer lookup</dt><dd>{data.auto_scan.notte}</dd></div>
-                <div><dt>Photon · Notifications</dt><dd>{data.auto_scan.photon}</dd></div>
-                <div><dt>TraceRoot · Scan trace</dt><dd>{data.auto_scan.traceroot}</dd></div>
+                <div><dt>Notte · Offer Lookup</dt><dd>{titleCase(data.auto_scan.notte)}</dd></div>
+                <div><dt>Photon · Notifications</dt><dd>{titleCase(data.auto_scan.photon)}</dd></div>
+                <div><dt>TraceRoot · Scan Trace</dt><dd>{/^[0-9a-f]{32}$/i.test(data.auto_scan.traceroot) ? data.auto_scan.traceroot : titleCase(data.auto_scan.traceroot)}</dd></div>
               </dl>
             </section>
           )}
@@ -454,7 +455,7 @@ export default function Page() {
                     onClick={() => viewEvidence(m.id)}
                   >
                     <ShieldCheck />
-                    {m.title}
+                    {titleCase(m.title)}
                     <ArrowRight />
                   </button>
                 ))}

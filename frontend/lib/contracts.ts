@@ -79,8 +79,12 @@ export const money = (cents: number) =>
   new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(
     cents / 100,
   );
-export const label = (value: string) =>
-  value.replace(/[._-]/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+// Use only for Recoup-authored copy. Keep apostrophes inside words and preserve brand capitals.
+export const titleCase = (text: string) =>
+  text.replace(/[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu, word =>
+    /\p{Lu}/u.test(word) ? word : word.charAt(0).toUpperCase() + word.slice(1),
+  );
+export const label = (value: string) => titleCase(value.replace(/[._-]/g, " "));
 
 export interface CardProduct {
   id: string;

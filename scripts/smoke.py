@@ -3,6 +3,7 @@
 from contextlib import ExitStack
 import json
 import os
+import re
 from pathlib import Path
 import socket
 import subprocess
@@ -29,6 +30,22 @@ def get(url):
         return json.load(response)
 
 
+def check_design_labels(page):
+    """Check displayed interface copy with the bundled synthetic records."""
+    selectors = "h1,h2,h3,h4,button,nav a,label,th,dt,.status,.mode,.agent-state,[aria-label]"
+    labels = page.locator(selectors).evaluate_all("""elements => elements.flatMap(el => {
+        if (!el.getClientRects().length) return [];
+        const copy = el.cloneNode(true);
+        copy.querySelectorAll('svg, input, select, textarea').forEach(child => child.remove());
+        const text = el.matches('h1,h2,h3,h4,button,nav a,label,th,dt,.status,.mode,.agent-state')
+            ? copy.textContent : '';
+        return [text, el.getAttribute('aria-label')].filter(Boolean);
+    })""")
+    for text in labels:
+        for word in re.findall(r"[A-Za-z]+(?:['’][A-Za-z]+)*", text):
+            assert any(char.isupper() for char in word), f"Expected title case in interface label {text.strip()!r}"
+
+
 def exercise_auto(page, base):
     page.get_by_role("button", name="Settings", exact=True).click()
     scan = page.get_by_role("checkbox", name="Enable Automatic Scans")
@@ -41,6 +58,7 @@ def exercise_auto(page, base):
     assert get(base + "/api/dashboard")["estimated_annual_savings_cents"] == 0
     expect(page.get_by_text("Cedar Cloud Storage", exact=True)).to_be_visible()
     assert get(base + "/api/auto-mode")["usage"]["eligible"]
+    check_design_labels(page)
     expect(cancel).to_be_enabled()
     cancel.check()
     save.click()
@@ -61,9 +79,9 @@ def exercise_auto(page, base):
     assert not get(base + "/api/auto-mode")["enabled"]
     page.get_by_role("button", name="Game Board", exact=True).click()
     overview = page.locator(".scan-overview")
-    expect(overview).to_contain_text("Local offer catalog")
-    expect(overview).to_contain_text("Dashboard chat")
-    expect(overview).to_contain_text("Local scan event")
+    expect(overview).to_contain_text("Local Offer Catalog")
+    expect(overview).to_contain_text("Dashboard Chat")
+    expect(overview).to_contain_text("Local Scan Event")
     expect(overview).to_contain_text("could save $240.00")
     print("PASS  Scan-only found a $240/year offer. Scoped consent cancelled one unused gym membership, verified $600/year.")
 
@@ -98,6 +116,7 @@ def run(data, false_success, automatic=False):
                     page.goto(base, wait_until="domcontentloaded")
                     approve = page.get_by_role("button", name="Approve Cancellation", exact=True)
                     expect(approve).to_be_enabled(timeout=30000)
+                    check_design_labels(page)
                     before = get(base + "/api/dashboard")
                     assert before["estimated_annual_savings_cents"] == before["verified_recovery_cents"] == 0
                     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -147,6 +166,7 @@ def run(data, false_success, automatic=False):
                         expect(page.get_by_test_id("reward-ranking")).to_contain_text("$74.95")
                         expect(page.get_by_test_id("incremental-reward")).to_contain_text("$52.46")
                         expect(page.get_by_role("button", name="Compare Cards", exact=True)).to_be_enabled()
+                        check_design_labels(page)
                         assert len(get(base + "/api/rewards/history")) == 2
                         totals = get(base + "/api/dashboard")
                         assert totals["potential_rewards_cents"] == 7495
@@ -161,6 +181,7 @@ def run(data, false_success, automatic=False):
                     assert len(get(base + "/api/mail")["messages"]) == 1
                     approve_mail.click()
                     expect(page.get_by_text("Price Adjustment Update", exact=True)).to_be_visible(timeout=15000)
+                    check_design_labels(page)
                     mail = get(base + "/api/mail")
                     assert mail["refund"]["status"] == "merchant_promised"
                     assert [m["direction"] for m in mail["messages"]] == ["inbound", "outbound", "inbound"]
@@ -171,6 +192,11 @@ def run(data, false_success, automatic=False):
                     table = page.get_by_role("table")
                     expect(table.get_by_role("row").filter(has_text="Demo Internet")).to_have_count(3)
                     expect(table.get_by_role("row").filter(has_text="Demo Electronics")).to_contain_text("$1,499.00")
+                    check_design_labels(page)
+                    for view in ("Agent Missions", "Your Vault"):
+                        page.get_by_role("navigation").get_by_role("button", name=view, exact=True).click()
+                        expect(page.get_by_role("heading", level=1)).to_have_text(view)
+                        check_design_labels(page)
                     assert not external, f"Dashboard requested external URLs: {external}"
             print(f"PASS  Merchant readback {observed}, mission {mission['status']}, annual savings ${annual // 100}, recovered cash $0.")
         finally:

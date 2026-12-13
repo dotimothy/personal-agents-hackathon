@@ -54,3 +54,7 @@ Under **Settings → Auto Mode**, enable automatic scans and save. The worker ru
 - To use Notte, set `NOTTE_API_KEY` and `RECOUP_OFFER_URL` to a public HTTPS copy of the read-only demo merchant page `/offers/internet`. Expose only that offer page. Start with `./run.sh --providers`. If the offer lookup fails, the board identifies the local fallback.
 - To instrument scheduled scans with TraceRoot, run `uv sync --extra tracing`, set `TRACEROOT_API_KEY`, and start with `--providers`. The board shows the recorded trace ID. The SDK exports asynchronously.
 - To send findings to the linked Photon conversation, follow [Photon setup](PHOTON.md) and start with `./run.sh --photon --providers` or `./run.sh --photon`. Queued notifications use the gateway's persistent delivery and retry logic. The board shows the latest delivery state.
+
+### Dashboard Typography
+
+Dashboard headings, navigation, controls, mission titles and provider status labels capitalize every word, including And, Of, The and To. Keep chat, explanatory prose, merchant records, user aliases and trace identifiers in their original casing. The offline browser suite checks rendered design labels across all seven dashboard views.
