@@ -29,11 +29,12 @@ def get(url):
         return json.load(response)
 
 
-def run(data):
+def run(data, false_success):
     web, api, merchant = ports()
     base = f"http://127.0.0.1:{web}"
     env = dict(os.environ, RECOUP_DATA_DIR=str(data), RECOUP_API_PORT=api,
                RECOUP_MERCHANT_PORT=merchant, RECOUP_WEB_PORT=web,
+               RECOUP_GYM_FALSE_SUCCESS=str(int(false_success)), RECOUP_GYM_HIDDEN_FEE="0",
                RECOUP_DB_PATH=str(data / "recoup.sqlite3"),
                RECOUP_MERCHANT_DB_PATH=str(data / "merchant.sqlite3"))
     with (data / "run.log").open("w") as log:
@@ -64,29 +65,39 @@ def run(data):
                     while True:
                         dashboard = get(base + "/api/dashboard")
                         mission = dashboard["missions"][0]
-                        if mission["status"] == "completed":
+                        if mission["status"] == ("paused" if false_success else "completed"):
                             break
                         assert mission["status"] not in {"paused", "failed", "rejected"}, mission
                         assert time.monotonic() < end, mission
                         time.sleep(0.25)
-                    expect(page.get_by_test_id("annual-savings")).to_contain_text("600", timeout=10000)
-                    assert dashboard["estimated_annual_savings_cents"] == 60000
+                    annual = 0 if false_success else 60000
+                    expect(page.get_by_test_id("annual-savings")).to_contain_text(str(annual // 100), timeout=10000)
+                    assert dashboard["estimated_annual_savings_cents"] == annual
                     assert dashboard["verified_recovery_cents"] == 0
                     evidence = get(base + f"/api/missions/{mission['id']}/evidence")
-                    assert "cancelled" in evidence[-1]["observed_state"].lower(), evidence
-                    assert evidence[-1]["confirmation_reference"], evidence
+                    observed = "active" if false_success else "cancelled"
+                    assert observed in evidence[-1]["observed_state"].lower(), evidence
+                    assert bool(evidence[-1]["confirmation_reference"]) == (not false_success)
+                    page.get_by_role("button", name="View Evidence").click()
+                    expect(page.get_by_role("dialog")).to_contain_text(evidence[-1]["observed_state"])
+                    page.get_by_role("button", name="Close", exact=True).click()
+                    page.get_by_role("button", name="Message Recoup", exact=True).click()
+                    page.get_by_role("textbox", name="Message", exact=True).fill("How much have you saved me?")
+                    page.get_by_role("button", name="Send Message").click()
+                    expect(page.get_by_role("log")).to_contain_text(f"${annual / 100:.2f} in annual savings")
                     assert not external, f"Dashboard requested external URLs: {external}"
-            print("PASS  Dashboard approval → merchant action → verified cancellation. Annual savings $600, recovered cash $0.")
+            print(f"PASS  Merchant readback {observed}, mission {mission['status']}, annual savings ${annual // 100}, recovered cash $0.")
         finally:
             stop(process)
 
 
 if __name__ == "__main__":
-    with TemporaryDirectory(prefix="recoup-smoke-") as temp:
-        data = Path(temp)
-        try:
-            run(data)
-        except Exception:
-            for path in sorted(data.glob("*.log")):
-                print(f"{path.name}\n{path.read_text()[-2000:]}", file=sys.stderr)
-            raise
+    for false_success in (False, True):
+        with TemporaryDirectory(prefix="recoup-smoke-") as temp:
+            data = Path(temp)
+            try:
+                run(data, false_success)
+            except Exception:
+                for path in sorted(data.glob("*.log")):
+                    print(f"{path.name}\n{path.read_text()[-2000:]}", file=sys.stderr)
+                raise

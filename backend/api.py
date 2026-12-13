@@ -38,7 +38,7 @@ async def lifespan(app):
         await task
 
 
-app = FastAPI(title="Recoup Offline Demo", lifespan=lifespan)
+app = FastAPI(title="Recoup Offline Demo", lifespan=lifespan, docs_url=None, redoc_url=None)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
 
 
