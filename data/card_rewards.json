@@ -1,0 +1,59 @@
+{
+  "rules_version": "fictional-cashback-v1",
+  "as_of": "2026-12-13",
+  "source": "Fictional Recoup demo rules",
+  "products": [
+    {
+      "id": "product_a",
+      "name": "Card A",
+      "base_rate_bps": 500,
+      "category_rates_bps": {},
+      "currency": "USD",
+      "effective_from": "2026-12-01",
+      "effective_until": null,
+      "activation": "active",
+      "bonus_cap_cents": null,
+      "fee_cents": 0,
+      "interest_cents": 0
+    },
+    {
+      "id": "product_b",
+      "name": "Card B",
+      "base_rate_bps": 300,
+      "category_rates_bps": {},
+      "currency": "USD",
+      "effective_from": "2026-12-01",
+      "effective_until": null,
+      "activation": "active",
+      "bonus_cap_cents": null,
+      "fee_cents": 0,
+      "interest_cents": 0
+    },
+    {
+      "id": "product_c",
+      "name": "Card C",
+      "base_rate_bps": 200,
+      "category_rates_bps": {},
+      "currency": "USD",
+      "effective_from": "2026-12-01",
+      "effective_until": null,
+      "activation": "active",
+      "bonus_cap_cents": null,
+      "fee_cents": 0,
+      "interest_cents": 0
+    },
+    {
+      "id": "product_d",
+      "name": "Card D",
+      "base_rate_bps": 150,
+      "category_rates_bps": {},
+      "currency": "USD",
+      "effective_from": "2026-12-01",
+      "effective_until": null,
+      "activation": "active",
+      "bonus_cap_cents": null,
+      "fee_cents": 0,
+      "interest_cents": 0
+    }
+  ]
+}
