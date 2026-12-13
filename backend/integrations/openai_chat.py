@@ -132,6 +132,7 @@ def route(content, channel="web"):
             history = db.execute("SELECT role,content FROM messages WHERE id > ? ORDER BY id DESC LIMIT 12",
                                  (store.local_chat_cutoff(db),)).fetchall()
             dashboard = store.dashboard(db)
+            gym = store.mission(db)
             recurring = discovery.recurring_charges(db, store.USER, deal_scan.DEMO_DATE)
             settings = auto_mode.state(db)
             refund = local_mail.state(db, store.USER)["refund"]
@@ -140,7 +141,7 @@ def route(content, channel="web"):
             context = dict(channel=channel, recent_conversation=[
                 dict(role=r["role"], content=r["content"][:1600]) for r in reversed(history)],
                 latest_message=content, example_vendors={k: vendors.example(k) for k in vendors.EXAMPLES}, transactions=[dict(row) for row in charges],
-                gym={k: dashboard["missions"][0][k] for k in ("status", "terms", "current_action")},
+                gym={k: gym[k] for k in ("status", "terms", "current_action")},
                 totals={k: v for k,v in dashboard.items() if k.endswith("_cents")},
                 auto_mode={k: settings[k] for k in ("enabled", "allow_gym_cancel", "next_scan_at")},
                 refund={k: refund[k] for k in ("merchant","status","potential_recovery_cents","verified_recovery_cents")},
