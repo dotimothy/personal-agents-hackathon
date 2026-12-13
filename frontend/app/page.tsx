@@ -367,7 +367,7 @@ export default function Page() {
           </div>
           <span className="mode">
             <i />
-            Offline Demo
+            {data?.photon_enabled ? "Photon Demo" : "Offline Demo"}
           </span>
         </header>
         <div className="content">
@@ -496,6 +496,10 @@ export default function Page() {
             <section className="panel detail">
               <h2>Demo Settings</h2>
               <dl className="terms">
+                <div>
+                  <dt>Messaging</dt>
+                  <dd>{data?.photon_enabled ? "Photon And Web Chat" : "Local Web Chat"}</dd>
+                </div>
                 <div>
                   <dt>Financial Data</dt>
                   <dd>Synthetic</dd>

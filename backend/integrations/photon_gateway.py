@@ -1,0 +1,144 @@
+"""Receive and reply to messages in one operator-linked Photon direct space."""
+
+import asyncio
+import hashlib
+import json
+import logging
+import time
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, HTTPException, Request
+
+from backend import conversation, store
+from backend.integrations import photon_config, photon_protocol
+
+log = logging.getLogger(__name__)
+
+
+def identity(config):
+    fields = [config.project_id, config.space_id, config.peer_id, config.agent_id]
+    return hashlib.sha256(json.dumps(fields).encode()).hexdigest()
+
+
+def initialize(db):
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS photon_replies (
+            binding TEXT NOT NULL, event_id TEXT NOT NULL, message_id TEXT NOT NULL,
+            reply_id INTEGER REFERENCES messages(id), state TEXT NOT NULL DEFAULT 'pending',
+            provider_id TEXT, attempts INTEGER NOT NULL DEFAULT 0, first_attempt INTEGER,
+            next_attempt INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY(binding,message_id), UNIQUE(binding,event_id)
+        )
+    """)
+
+
+def receive(config, event):
+    binding = identity(config)
+    with store.database(write=True) as db:
+        inserted = db.execute("""
+            INSERT INTO photon_replies(binding,event_id,message_id) VALUES(?,?,?)
+            ON CONFLICT DO NOTHING
+        """, (binding, event["event_id"], event["message_id"])).rowcount
+        if not inserted:
+            return
+        reply = conversation.respond(db, event["content"], channel="photon", photon_identity=binding)
+        db.execute("UPDATE photon_replies SET reply_id=? WHERE binding=? AND message_id=?",
+                   (reply["id"], binding, event["message_id"]))
+
+
+def deliver_one(config, send=None, now=None):
+    """Lease an outbound reply before sending; retry with the original provider key."""
+    timestamp = int(time.time()) if now is None else now
+    binding = identity(config)
+    with store.database(write=True) as db:
+        # Photon's deduplication guarantee lasts at least 24 hours. Leave a margin.
+        db.execute("""UPDATE photon_replies SET state='paused' WHERE binding=?
+                      AND state IN ('pending','sending') AND first_attempt<=?""",
+                   (binding, timestamp - 23 * 3600))
+        row = db.execute("""
+            SELECT p.*,m.content FROM photon_replies p JOIN messages m ON m.id=p.reply_id
+            WHERE p.binding=? AND p.state IN ('pending','sending')
+            ORDER BY m.id LIMIT 1
+        """, (binding,)).fetchone()
+        if not row or row["next_attempt"] > timestamp:
+            return False
+        args = (binding, row["message_id"])
+        db.execute("""UPDATE photon_replies SET state='sending', attempts=attempts+1,
+                      next_attempt=?,first_attempt=COALESCE(first_attempt,?)
+                      WHERE binding=? AND message_id=?""", (timestamp + 60, timestamp, *args))
+    key = hashlib.sha256((binding + ":" + row["message_id"]).encode()).hexdigest()
+    sender = send or photon_protocol.send_reply
+    provider_id = None
+    retry_at = 0
+    try:
+        provider_id = sender(config, row["content"], key)
+        state = "accepted"
+    except photon_protocol.SendError as exc:
+        state = "pending" if exc.retryable else "paused"
+        delay = min(300, 2 ** min(row["attempts"] + 1, 9))
+        retry_at = timestamp + max(delay, getattr(exc, "retry_after", 0) or 0)
+    with store.database(write=True) as db:
+        db.execute("""UPDATE photon_replies SET state=?,provider_id=?,next_attempt=?
+                      WHERE binding=? AND message_id=? AND attempts=?""",
+                   (state, provider_id, retry_at, *args, row["attempts"] + 1))
+    return True
+
+
+async def dispatch(config, stop):
+    while not stop.is_set():
+        try:
+            worked = await asyncio.to_thread(deliver_one, config)
+        except Exception:
+            log.error("Photon reply processing was interrupted.")
+            worked = False
+        if not worked:
+            try:
+                await asyncio.wait_for(stop.wait(), timeout=0.5)
+            except TimeoutError:
+                pass
+
+
+@asynccontextmanager
+async def lifespan(app):
+    config = photon_config.load_config()
+    if not config:
+        raise RuntimeError("Photon is disabled or its configuration is incomplete. See PHOTON.md.")
+    store.initialize()
+    with store.database(write=True) as db:
+        initialize(db)
+    app.state.config = config
+    stop = asyncio.Event()
+    task = asyncio.create_task(dispatch(config, stop))
+    try:
+        yield
+    finally:
+        stop.set()
+        await task
+
+
+# Only this small application is intended as the target of a public HTTPS webhook.
+app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+
+
+@app.get("/health")
+def health():
+    return {"status": "ready"}
+
+
+@app.post("/webhooks/photon")
+async def webhook(request: Request):
+    config = request.app.state.config
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > 256 * 1024:
+            raise HTTPException(413, "Event too large.")
+        body.extend(chunk)
+    try:
+        event = photon_protocol.parse_event(bytes(body), request.headers, config)
+    except PermissionError:
+        raise HTTPException(403, "Event could not be authenticated.") from None
+    except ValueError:
+        raise HTTPException(400, "Malformed event.") from None
+    if event is not None:
+        await asyncio.to_thread(receive, config, event)
+    return {"received": True}

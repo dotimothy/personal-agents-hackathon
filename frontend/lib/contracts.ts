@@ -18,6 +18,7 @@ export interface Mission {
   error: string | null;
 }
 export interface Dashboard {
+  photon_enabled?: boolean;
   rewards_earned_cents?: number;
   additional_rewards_earned_cents?: number;
   verified_recovery_cents: number;

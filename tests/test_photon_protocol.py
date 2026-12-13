@@ -85,8 +85,7 @@ def test_direct_space_and_optional_receiver():
     del message["receivedBy"]
     assert photon.parse_event(*signed(sample), CONFIG)["message_id"] == message["id"]
     message["space"]["participantIds"] = []
-    with pytest.raises(PermissionError):
-        photon.parse_event(*signed(sample), CONFIG)
+    assert photon.parse_event(*signed(sample), CONFIG)["message_id"] == message["id"]
     message["space"]["participantIds"] = [CONFIG.agent_id, CONFIG.peer_id, identifier("usr", 3)]
     with pytest.raises(PermissionError):
         photon.parse_event(*signed(sample), CONFIG)

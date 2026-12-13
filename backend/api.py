@@ -1,13 +1,14 @@
 import asyncio
 import json
 import logging
+import os
 from contextlib import asynccontextmanager, contextmanager
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from backend import card_chat, card_quotes, engine, rewards, store
+from backend import card_quotes, conversation, engine, rewards, store
 from backend.models.contracts import CardEdit, CardInput, Dashboard, MessageInput, Mission, PurchaseInput, Revision
 
 log = logging.getLogger(__name__)
@@ -58,6 +59,16 @@ def health():
     return {"status": "ok", "simulation": True}
 
 
+@app.get("/integrations/health")
+def integration_health():
+    if os.environ.get("RECOUP_PHOTON_ENABLED") != "1":
+        return {"messaging": "web_chat", "photon": {"enabled": False}}
+    with store.database() as db:
+        table = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='photon_replies'").fetchone()
+        counts = dict(db.execute("SELECT state, COUNT(*) FROM photon_replies GROUP BY state")) if table else {}
+    return {"messaging": "photon", "photon": {"enabled": True, "outbound": counts}}
+
+
 @app.get("/ready")
 def ready():
     with store.database() as db:
@@ -69,7 +80,7 @@ def ready():
 @app.get("/dashboard", response_model=Dashboard)
 def dashboard():
     with store.database() as db:
-        return store.dashboard(db)
+        return dict(store.dashboard(db), photon_enabled=os.environ.get("RECOUP_PHOTON_ENABLED") == "1")
 
 
 @app.get("/missions", response_model=list[Mission])
@@ -128,22 +139,10 @@ def reject(input: Revision):
     return decision(input, False)
 
 
-def scan(db):
-    row = store.current(db)
-    # Only a read-only rescan is possible here. A prior write must be verified first.
-    if row["status"] == "paused":
-        if row["attempt_count"] > 0:
-            store.transition(db, "verifying", "mission.verifying")
-        else:
-            db.execute("UPDATE mission SET approval_id=NULL,terms=NULL WHERE id=?", (store.MISSION,))
-            store.transition(db, "discovered", "mission.retried")
-    return store.mission(db)
-
-
 @app.post("/agent/scan", response_model=Mission, dependencies=[Depends(mutation)])
 def scan_view():
     with store.database(write=True) as db:
-        return scan(db)
+        return conversation.scan(db)
 
 
 @app.get("/transactions")
@@ -164,29 +163,8 @@ def send_message(input: MessageInput):
     content = input.content.strip()
     if not content:
         raise HTTPException(422, "Enter a message.")
-    words = content.lower()
     with store.database(write=True) as db:
-        store.message(db, "user", content)
-        card_response = card_chat.reply(db, store.USER, content)
-        if card_response is not None:
-            reply = card_response
-        elif any(word in words for word in ("saved", "saving", "recovered")):
-            total = store.dashboard(db)["estimated_annual_savings_cents"]
-            reply = f"Verified demo cancellations project ${total/100:.2f} in annual savings. Recovered cash is $0.00."
-        elif any(word in words for word in ("gym", "fitness", "membership", "rescan")):
-            item = scan(db)
-            reply = f"Demo Fitness • {item['current_action']}."
-            if item["status"] == "awaiting_approval":
-                terms = item["terms"]
-                reply += (f" Cancellation takes effect {terms['effective_date']} with a ${terms['fee_cents']/100:.2f} fee."
-                          " Use the approval controls on the mission to confirm or decline.")
-            elif item["error"]:
-                reply += " " + item["error"]
-        else:
-            reply = "I can check the gym membership, summarize savings, or compare your demo cards for a planned purchase."
-        reply_id = store.message(db, "assistant", reply)
-        store.event(db, "message.created", {"message_id": reply_id})
-        return {"id": reply_id, "role": "assistant", "content": reply}
+        return conversation.respond(db, content)
 
 
 def read_events(cursor):

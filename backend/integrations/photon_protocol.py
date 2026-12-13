@@ -68,16 +68,15 @@ def parse_event(raw: bytes, headers: Mapping[str, str], config):
     if (space.get("id") != config.space_id or space.get("kind") != "direct"
             or space.get("platform") != platform or space.get("projectId") != config.project_id):
         raise PermissionError("The space is outside the configured conversation.")
-    # Some snapshots have no participants. In that case verify the explicit
-    # receiver. When both forms of evidence exist they must agree.
+    # Photon can omit receivedBy and return an empty participant list for SMS.
+    # The signed human, project and direct space already match the operator's
+    # binding. Any additional routing information must also match.
     participants = space.get("participantIds")
     if not isinstance(participants, list) or any(not isinstance(item, str) for item in participants):
         raise ValueError("Invalid Photon space participant list.")
     if participants and (len(participants) != 2 or set(participants) != {config.peer_id, config.agent_id}):
         raise PermissionError("Unexpected direct-space participants.")
     receiver = message.get("receivedBy")
-    if receiver is None and not participants:
-        raise PermissionError("Missing bound agent identity.")
     if receiver is not None and not _matches_user(_object(receiver), config.agent_id, "agent", config.project_id, platform):
         raise PermissionError("Unexpected receiving agent.")
     message_id = message.get("id")

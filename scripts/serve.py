@@ -42,9 +42,11 @@ def stop(process):
 
 def serve():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--offline", action="store_true", help="Run the local fixture demo (default)")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--photon", action="store_true", help="Enable Photon messaging for the synthetic demo")
+    modes.add_argument("--offline", action="store_true", help="Run the local fixture demo (default)")
     parser.add_argument("--demo", action="store_true", help="Use synthetic demo data (default)")
-    parser.parse_args()
+    args = parser.parse_args()
     os.chdir(ROOT)
     directory = Path(os.environ.get("RECOUP_DATA_DIR", ROOT / ".recoup")).resolve()
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -52,16 +54,26 @@ def serve():
         ("RECOUP_MERCHANT_PORT", 8001), ("RECOUP_API_PORT", 8000), ("RECOUP_WEB_PORT", 3000)
     ]]
     merchant_port, api_port, web_port = map(str, ports)
-    if len(set(ports)) != 3 or any(not 1 <= port <= 65535 for port in ports):
-        raise ValueError("Choose three distinct ports between 1 and 65535.")
+    if args.photon:
+        sys.path.insert(0, str(ROOT))
+        from backend.integrations.photon_config import load_config, status
+        os.environ["RECOUP_PHOTON_ENABLED"] = "1"
+        if not load_config():
+            details = status()
+            missing = ", ".join(details["missing_fields"])
+            raise ValueError("Photon configuration incomplete. " + (missing or details["error"] or "Check the profile.") + " See PHOTON.md.")
+        ports.append(int(os.environ.get("RECOUP_PHOTON_PORT", 8002)))
+    if len(set(ports)) != len(ports) or any(not 1 <= port <= 65535 for port in ports):
+        raise ValueError("Choose distinct service ports between 1 and 65535.")
     for port in ports:
         with socket.socket() as probe:
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             probe.bind(("127.0.0.1", port))
     frontend = ROOT / "frontend"
     if not (frontend / ".next/BUILD_ID").is_file():
         raise RuntimeError("Frontend build missing. Run ./setup.sh --offline.")
     env = dict(os.environ, NEXT_TELEMETRY_DISABLED="1", RECOUP_API_PORT=api_port,
-               RECOUP_MERCHANT_PORT=merchant_port, RECOUP_WEB_PORT=web_port)
+               RECOUP_MERCHANT_PORT=merchant_port, RECOUP_WEB_PORT=web_port, RECOUP_PHOTON_ENABLED="1" if args.photon else "0")
     env.setdefault("RECOUP_DB_PATH", str(directory / "recoup.sqlite3"))
     env.setdefault("RECOUP_MERCHANT_DB_PATH", str(directory / "merchant.sqlite3"))
     uvicorn = [sys.executable, "-m", "uvicorn", "--host", "127.0.0.1", "--port"]
@@ -71,16 +83,23 @@ def serve():
         ("dashboard", ["node", "node_modules/next/dist/bin/next", "start", "-H", "127.0.0.1",
                        "-p", web_port], frontend, web_port, "/"),
     ]
+    if args.photon:
+        port = str(ports[-1])
+        services.append(("photon", uvicorn + [port, "backend.integrations.photon_gateway:app"],
+                         ROOT, port, "/health"))
+    local_env = {key: value for key, value in env.items() if not key.startswith("PHOTON_")}
     with ExitStack() as stack:
         processes = []
         for name, command, cwd, port, path in services:
             log_path = directory / f"{name}.log"
             log = stack.enter_context(log_path.open("a"))
-            process = subprocess.Popen(command, cwd=cwd, env=env, stdout=log, stderr=log)
+            child_env = env if name == "photon" else local_env
+            process = subprocess.Popen(command, cwd=cwd, env=child_env, stdout=log, stderr=log)
             stack.callback(stop, process)
             wait_ready(process, f"http://127.0.0.1:{port}{path}", log_path)
             processes.append((name, process, log_path))
-        print(f"Offline simulation ready at http://127.0.0.1:{web_port}\nLogs and demo state in {directory}", flush=True)
+        mode = "Photon messaging with synthetic merchants" if args.photon else "Offline simulation"
+        print(f"{mode} ready at http://127.0.0.1:{web_port}\nLogs and demo state in {directory}", flush=True)
         while True:
             for name, process, log_path in processes:
                 if process.poll() is not None:

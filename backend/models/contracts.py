@@ -54,6 +54,7 @@ class Mission(BaseModel):
 
 
 class Dashboard(BaseModel):
+    photon_enabled: bool = False
     verified_recovery_cents: int
     estimated_annual_savings_cents: int
     pending_opportunities: int
