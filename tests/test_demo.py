@@ -29,8 +29,10 @@ def test_invitation_then_signed_reply_starts_run(tmp_path, monkeypatch):
     store.initialize()
     with store.database(write=True) as db:
         gateway.initialize(db)
-    key = demo.enqueue(CONFIG)
-    assert demo.enqueue(CONFIG) == key
+    with store.database() as db:
+        message = demo.transaction_message(list(demo.discovery.transactions(db, store.USER)))
+    key = demo.enqueue(CONFIG, message)
+    assert demo.enqueue(CONFIG, message) == key
     sent = []
     def capture(config, text, key):
         sent.append(text)
@@ -64,6 +66,7 @@ def test_launcher_reuses_gateway_and_waits_for_captured_send(tmp_path, monkeypat
     monkeypatch.setattr(demo.sys, "argv", ["demo.sh"])
     monkeypatch.setattr(demo.photon_config, "load_config", lambda: CONFIG)
     monkeypatch.setattr(demo, "verify_recipient", lambda c, p: "sms" if p == PHONE else pytest.fail("wrong recipient"))
+    monkeypatch.setattr(demo.openai_chat, "demo_invitation", lambda count: "Your demo transactions\n[[LEDGER]]\nReply save me money.")
     monkeypatch.setattr(demo, "ready", lambda url: True)
     monkeypatch.setattr(demo.LOCAL_HTTP, "open", lambda url, timeout: io.BytesIO(json.dumps(
         {"runtime": gateway.runtime_id(CONFIG), "providers": True}).encode()))
@@ -76,5 +79,6 @@ def test_launcher_reuses_gateway_and_waits_for_captured_send(tmp_path, monkeypat
         return identifier("msg", 20)
     monkeypatch.setattr(demo.time, "sleep", lambda seconds: gateway.deliver_one(CONFIG, send=capture))
     demo.main()
-    assert len(sent) == 1 and "all 28 transactions" in sent[0]
+    assert len(sent) == 1 and sent[0].startswith("Your demo transactions\n2026-12-13")
+    assert "[[LEDGER]]" not in sent[0]
     assert "Photon accepted" in capsys.readouterr().out

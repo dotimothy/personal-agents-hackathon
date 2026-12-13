@@ -12,7 +12,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from backend import card_chat, discovery, store
-from backend.integrations import photon_config, photon_gateway, photon_protocol
+from backend.integrations import openai_chat, photon_config, photon_gateway, photon_protocol
 from scripts.serve import LOCAL_HTTP, ROOT, stop, wait_ready
 
 
@@ -44,8 +44,7 @@ def verify_recipient(config, phone, read=photon_read):
     return platform
 
 
-def transaction_message(db):
-    rows = list(discovery.transactions(db, store.USER))
+def transaction_message(rows, invitation=None):
     heading = f"Hi, it’s Recoup. Here are all {len(rows)} transactions in your demo account, newest first."
     lines = []
     for row in rows:
@@ -53,10 +52,12 @@ def transaction_message(db):
         if row["currency"] != "USD":
             value = row["currency"] + " " + value.replace("$", "")
         lines.append(f"{row['posted_on']} · {row['merchant']} · {value}")
+    if invitation:
+        return invitation.replace("[[LEDGER]]", "\n".join(lines) or "No transactions recorded.")
     return "\n".join([heading, *lines, "", "Reply “save me money” and I’ll start checking your bills. You can follow the run on the Game Board."])
 
 
-def enqueue(config):
+def enqueue(config, message):
     binding = photon_gateway.identity(config)
     with store.database(write=True) as db:
         pending = db.execute("""SELECT message_id FROM photon_replies WHERE binding=? AND message_id LIKE 'demo-start:%'
@@ -64,11 +65,17 @@ def enqueue(config):
         if pending:
             return pending[0]
         key = "demo-start:" + uuid4().hex
-        message_id = store.message(db, "assistant", transaction_message(db))
+        message_id = store.message(db, "assistant", message)
         db.execute("INSERT INTO photon_replies(binding,event_id,message_id,reply_id) VALUES(?,?,?,?)",
                    (binding, key, key, message_id))
         store.event(db, "message.created", {"message_id": message_id, "channel": "photon"})
         return key
+
+
+def compose():
+    with store.database() as db:
+        rows = list(discovery.transactions(db, store.USER))
+    return transaction_message(rows, openai_chat.demo_invitation(len(rows)))
 
 
 def ready(url):
@@ -93,8 +100,7 @@ def main():
     phone = os.getenv("RECOUP_DEMO_RECIPIENT") or (recipient_file.read_text().strip() if recipient_file.exists() else "")
     platform = verify_recipient(config, phone)
     if args.preview:
-        with store.database() as db:
-            print(transaction_message(db))
+        print(compose())
         return
 
     web = "http://127.0.0.1:" + os.getenv("RECOUP_WEB_PORT", "3000")
@@ -111,7 +117,7 @@ def main():
                                "Start this checkout with ./run.sh --photon --providers.")
         if not ready(web):
             raise RuntimeError("The Game Board is unavailable.")
-        key = enqueue(config)
+        key = enqueue(config, compose())
         print(f"Game Board: {web}\nWaiting for Photon to accept the {platform} message to …{phone[-4:]}.", flush=True)
         deadline = time.monotonic() + 30
         while True:

@@ -73,9 +73,9 @@ difference versus the default when relevant. Mention material costs or condition
 when practical. For Photon keep the reply easy to read in a phone notification."""
 
 
-def _generate(context, schema, key):
+def _generate(context, schema, key, *, instructions=INSTRUCTIONS):
     body = dict(model=os.getenv("RECOUP_OPENAI_MODEL") or DEFAULT_MODEL, store=False,
-                instructions=INSTRUCTIONS, input=json.dumps(context), max_output_tokens=1800,
+                instructions=instructions, input=json.dumps(context), max_output_tokens=1800,
                 text={"format": {"type": "json_schema", "name": "recoup_reply", "strict": True,
                                  "schema": schema.model_json_schema()}})
     connection = http.client.HTTPSConnection("api.openai.com", timeout=12)
@@ -96,6 +96,26 @@ def _generate(context, schema, key):
         raise ValueError("Missing model reply")
     finally:
         connection.close()
+
+
+def demo_invitation(count):
+    """Draft around a ledger placeholder so every posted transaction is reproduced exactly."""
+    instructions = INSTRUCTIONS + """
+This turn is a proactive introduction to the demo account on Photon. Write only the recipient-facing invitation.
+Introduce yourself briefly, mention that the list covers the demo transactions, put [[LEDGER]] on its own line,
+then invite the recipient to reply “save me money” to start the savings run on the Game Board. Use plain text.
+The app will insert the complete ledger there. Do not invent figures, mention prior runs or say a scan started."""
+    try:
+        key = provider_key("openai")
+        if key:
+            text = _generate({"transaction_count": count, "channel": "photon"}, Reply, key,
+                             instructions=instructions).reply
+            if (text.splitlines().count("[[LEDGER]]") == 1 and text.count("[[LEDGER]]") == 1
+                    and "save me money" in text.partition("[[LEDGER]]")[2].lower()):
+                return text
+    except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError):
+        logging.getLogger(__name__).warning("OpenAI invitation unavailable; using the local introduction.")
+    return None
 
 
 def route(content, channel="web"):
