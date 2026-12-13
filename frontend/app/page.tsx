@@ -1,0 +1,622 @@
+"use client";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  ArrowRight,
+  ArrowUpRight,
+  Backpack,
+  ChevronRight,
+  CircleDollarSign,
+  Compass,
+  Dumbbell,
+  Flag,
+  LayoutGrid,
+  Receipt,
+  MessageCircle,
+  Search,
+  Send,
+  Settings,
+  ShieldCheck,
+  Sprout,
+  Telescope,
+  Vault,
+  X,
+} from "lucide-react";
+import { Board } from "./board";
+import {
+  request,
+  money,
+  label,
+  type Dashboard,
+  type Evidence,
+  type Message,
+  type Mission,
+} from "../lib/contracts";
+
+const nav = [
+  { name: "Game Board", icon: LayoutGrid },
+  { name: "Agent Missions", icon: Flag },
+  { name: "Your Vault", icon: Vault },
+  { name: "Transactions", icon: Receipt },
+  { name: "Settings", icon: Settings },
+];
+function Metric({
+  title,
+  value,
+  icon: Icon,
+  variant,
+  testId,
+}: {
+  title: string;
+  value: string;
+  icon: typeof Vault;
+  variant: string;
+  testId?: string;
+}) {
+  return (
+    <div className={"metric " + variant}>
+      <span className="metric-label">{title}</span>
+      <strong data-testid={testId}>{value}</strong>
+      <Icon aria-hidden="true" />
+    </div>
+  );
+}
+function MissionCard({
+  mission: m,
+  busy,
+  act,
+  evidence,
+}: {
+  mission: Mission;
+  busy: boolean;
+  act: (path: string, body: object) => void;
+  evidence: () => void;
+}) {
+  return (
+    <article className="mission-card">
+      <div className="merchant">
+        <span className="iconbox">
+          <Dumbbell size={21} />
+        </span>
+        <span>{m.merchant}</span>
+      </div>
+      <h3>{m.title}</h3>
+      <span
+        className={"status " + (m.status === "completed" ? "verified" : "")}
+      >
+        {label(m.status)}
+      </span>
+      <div className="benefit">
+        <small>Potential Annual Savings</small>
+        <b>{money(m.estimated_annual_savings_cents)}</b>
+      </div>
+      {m.status === "awaiting_approval" && m.terms && (
+        <>
+          <dl className="terms">
+            <div>
+              <dt>Monthly Charge</dt>
+              <dd>{money(m.terms.monthly_price_cents)}</dd>
+            </div>
+            <div>
+              <dt>Cancellation Fee</dt>
+              <dd>{money(m.terms.fee_cents)}</dd>
+            </div>
+            <div>
+              <dt>Effective Date</dt>
+              <dd>{m.terms.effective_date}</dd>
+            </div>
+          </dl>
+          <div className="action-row">
+            <button
+              className="primary"
+              disabled={busy}
+              onClick={() =>
+                act("missions/" + m.id + "/approve", { revision: m.revision })
+              }
+            >
+              Approve Cancellation
+            </button>
+            <button
+              className="quiet"
+              disabled={busy}
+              onClick={() =>
+                act("missions/" + m.id + "/reject", { revision: m.revision })
+              }
+            >
+              Reject
+            </button>
+          </div>
+        </>
+      )}
+      {m.error && <p role="status">{m.error}</p>}
+      <button className="text-button" onClick={evidence}>
+        View Evidence <ArrowUpRight size={15} />
+      </button>
+    </article>
+  );
+}
+export default function Page() {
+  const [transactions, setTransactions] = useState<
+    | {
+        source_id: string;
+        posted_on: string;
+        merchant: string;
+        amount_cents: number;
+        currency: string;
+      }[]
+    | null
+  >(null);
+  const [transactionError, setTransactionError] = useState("");
+  const [view, setView] = useState("Game Board");
+  const [data, setData] = useState<Dashboard | null>(null);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [error, setError] = useState("");
+  const [offline, setOffline] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [dialog, setDialog] = useState("");
+  const [evidenceId, setEvidenceId] = useState("");
+  const [evidence, setEvidence] = useState<Evidence[] | null>(null);
+  const [evidenceError, setEvidenceError] = useState("");
+  const [input, setInput] = useState("");
+  const [reduced, setReduced] = useState(true);
+  const modal = useRef<HTMLDialogElement>(null);
+  const refreshId = useRef(0);
+  const mission = data?.missions[0];
+  const refresh = useCallback(async () => {
+    const id = ++refreshId.current;
+    try {
+      const [snapshot, history] = await Promise.all([
+        request<Dashboard>("dashboard"),
+        request<Message[]>("messages"),
+      ]);
+      if (id === refreshId.current) {
+        setData(snapshot);
+        setMessages(history);
+        setOffline(false);
+      }
+    } catch {
+      if (id === refreshId.current) setOffline(true);
+    }
+  }, []);
+  useEffect(() => {
+    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const preference = () =>
+      setReduced(
+        localStorage.getItem("recoup-motion") === null
+          ? media.matches
+          : localStorage.getItem("recoup-motion") === "reduce",
+      );
+    preference();
+    media.addEventListener("change", preference);
+    void refresh();
+    const stream = new EventSource("/api/events");
+    stream.onmessage = () => void refresh();
+    stream.onopen = () => void refresh();
+    stream.onerror = () => void refresh();
+    return () => {
+      stream.close();
+      media.removeEventListener("change", preference);
+    };
+  }, [refresh]);
+  useEffect(() => {
+    if (dialog && !modal.current?.open) modal.current?.showModal();
+    else if (!dialog) modal.current?.close();
+  }, [dialog]);
+  const selectedMission = data?.missions.find((m) => m.id === evidenceId);
+  useEffect(() => {
+    if (dialog !== "Mission Evidence" || !evidenceId) return;
+    let stale = false;
+    setEvidence(null);
+    setEvidenceError("");
+    request<Evidence[]>("missions/" + evidenceId + "/evidence")
+      .then((rows) => {
+        if (!stale) setEvidence(rows);
+      })
+      .catch((e: Error) => {
+        if (!stale) setEvidenceError(e.message);
+      });
+    return () => {
+      stale = true;
+    };
+  }, [dialog, evidenceId, selectedMission?.revision]);
+  async function mutate(path: string, body: object) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await request(path, body);
+      if (path === "messages") setInput("");
+    } catch (e) {
+      setError(
+        e instanceof Error ? e.message : "Could not complete the request.",
+      );
+    } finally {
+      await refresh();
+      setBusy(false);
+    }
+  }
+  useEffect(() => {
+    if (view !== "Transactions") return;
+    let stale = false;
+    setTransactionError("");
+    request<NonNullable<typeof transactions>>("transactions")
+      .then((rows) => {
+        if (!stale) setTransactions(rows);
+      })
+      .catch((e: Error) => {
+        if (!stale) setTransactionError(e.message);
+      });
+    return () => {
+      stale = true;
+    };
+  }, [view]);
+  function viewEvidence(id: string) {
+    setEvidenceId(id);
+    setDialog("Mission Evidence");
+  }
+  const openChat = () => {
+    setError("");
+    setDialog("Message Recoup");
+  };
+  const pickSpace = (space: string) => {
+    if (space === "Your Vault") setView("Your Vault");
+    else if (
+      space === "Gym" ||
+      space === "Subscriptions" ||
+      space === "Opportunity Hub"
+    )
+      setView("Agent Missions");
+    else setDialog(space);
+  };
+  const missionCards = (
+    <>
+      {data?.missions.map((m) => (
+        <MissionCard
+          key={m.id}
+          mission={m}
+          busy={busy || offline}
+          act={mutate}
+          evidence={() => viewEvidence(m.id)}
+        />
+      ))}
+      {!mission && (
+        <p>
+          {offline
+            ? "Mission data is unavailable."
+            : data
+              ? "Scan your demo transactions to find a mission."
+              : "Loading missions…"}
+        </p>
+      )}
+    </>
+  );
+  const actions = (
+    <section className="panel mission-panel">
+      <div className="section-heading">
+        <h2>Agent Missions</h2>
+        <Flag size={19} />
+      </div>
+      {missionCards}
+      <button
+        className="scan"
+        disabled={busy || offline}
+        onClick={() => void mutate("agent/scan", {})}
+      >
+        <Search size={16} />
+        Scan For Opportunities
+      </button>
+      <div className="activity">
+        <h3>Agent Activity</h3>
+        <p aria-live="polite">
+          <span className="activity-dot" />
+          {mission
+            ? label(mission.current_action)
+            : data
+              ? "Awaiting Scan"
+              : "Connecting…"}
+        </p>
+      </div>
+    </section>
+  );
+  return (
+    <div className="shell">
+      <aside className="rail">
+        <div className="brand">
+          <Compass />
+          <span>Recoup.</span>
+        </div>
+        <nav aria-label="Main Navigation">
+          {nav.map(({ name, icon: Icon }) => (
+            <button
+              className={view === name ? "active" : ""}
+              aria-current={view === name ? "page" : undefined}
+              onClick={() => setView(name)}
+              key={name}
+            >
+              <Icon size={18} />
+              {name}
+            </button>
+          ))}
+        </nav>
+        <div className="rail-foot">
+          <span className="profile">
+            <Backpack size={20} />
+          </span>
+          <div>
+            <b>Demo Explorer</b>
+            <small>Local Profile</small>
+          </div>
+        </div>
+      </aside>
+      <main>
+        <header>
+          <div className="crumb">
+            <Compass size={16} />
+            <span>Recoup</span>
+            <ChevronRight size={13} />
+            <b>{view}</b>
+          </div>
+          <span className="mode">
+            <i />
+            Offline Demo
+          </span>
+        </header>
+        <div className="content">
+          <div className="title-line">
+            <h1>{view === "Game Board" ? "Your Financial Adventure" : view}</h1>
+            <button className="chat-launch" onClick={openChat}>
+              <MessageCircle size={17} />
+              Message Recoup
+            </button>
+          </div>
+          {offline && (
+            <p className="notice" role="alert">
+              The local service is unavailable.{" "}
+              <button onClick={() => void refresh()}>Retry</button>
+            </p>
+          )}
+          {error && !dialog && (
+            <p className="notice" role="alert">
+              {error}
+            </p>
+          )}
+          {(view === "Game Board" || view === "Your Vault") && (
+            <div className="summary">
+              <Metric
+                title="Total Money Recovered"
+                value={data ? money(data.verified_recovery_cents) : "—"}
+                icon={CircleDollarSign}
+                variant="cash"
+              />
+              <Metric
+                title="Estimated Annual Savings"
+                value={data ? money(data.estimated_annual_savings_cents) : "—"}
+                icon={Sprout}
+                variant="savings"
+                testId="annual-savings"
+              />
+              <Metric
+                title="Pending Opportunities"
+                value={data ? String(data.pending_opportunities) : "—"}
+                icon={Telescope}
+                variant="pending"
+              />
+            </div>
+          )}
+          {view === "Game Board" && (
+            <div className="columns">
+              <Board mission={mission} reduced={reduced} select={pickSpace} />
+              {actions}
+            </div>
+          )}
+          {view === "Agent Missions" && <div className="single">{actions}</div>}
+          {view === "Your Vault" && (
+            <section className="panel detail">
+              <h2>Verified Outcomes</h2>
+              {data?.missions
+                .filter((m) => m.status === "completed")
+                .map((m) => (
+                  <button
+                    key={m.id}
+                    className="result"
+                    onClick={() => viewEvidence(m.id)}
+                  >
+                    <ShieldCheck />
+                    {m.title}
+                    <ArrowRight />
+                  </button>
+                ))}
+              {data && !data.missions.some((m) => m.status === "completed") && (
+                <p>Verified mission outcomes will appear here.</p>
+              )}
+            </section>
+          )}
+          {view === "Transactions" && (
+            <section className="panel ledger">
+              <h2>Demo Transactions</h2>
+              {transactionError ? (
+                <p role="alert">{transactionError}</p>
+              ) : transactions === null ? (
+                <p>Loading transactions…</p>
+              ) : transactions.length ? (
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Posted On</th>
+                        <th>Merchant</th>
+                        <th>Amount</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {transactions.map((t) => (
+                        <tr key={t.source_id}>
+                          <td>{t.posted_on}</td>
+                          <td>{t.merchant}</td>
+                          <td>
+                            {new Intl.NumberFormat("en-US", {
+                              style: "currency",
+                              currency: t.currency,
+                            }).format(t.amount_cents / 100)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <p>No demo transactions have been recorded.</p>
+              )}
+            </section>
+          )}
+          {view === "Settings" && (
+            <section className="panel detail">
+              <h2>Demo Settings</h2>
+              <dl className="terms">
+                <div>
+                  <dt>Financial Data</dt>
+                  <dd>Synthetic</dd>
+                </div>
+                <div>
+                  <dt>Merchant Environment</dt>
+                  <dd>Local Sandbox</dd>
+                </div>
+                <div>
+                  <dt>Merchant Actions</dt>
+                  <dd>Approval Required</dd>
+                </div>
+              </dl>
+              <label className="switch">
+                <input
+                  type="checkbox"
+                  checked={reduced}
+                  onChange={(e) => {
+                    setReduced(e.target.checked);
+                    localStorage.setItem(
+                      "recoup-motion",
+                      e.target.checked ? "reduce" : "allow",
+                    );
+                  }}
+                />
+                Reduce Motion
+              </label>
+            </section>
+          )}
+          <footer>
+            <ShieldCheck size={15} />
+            Simulated Transactions And Merchants
+          </footer>
+        </div>
+      </main>
+      <dialog
+        ref={modal}
+        onClose={() => setDialog("")}
+        onClick={(e) => {
+          if (e.target === modal.current) setDialog("");
+        }}
+      >
+        <div className="modal-inner">
+          <div className="section-heading">
+            <h2>{dialog}</h2>
+            <button
+              className="close"
+              aria-label="Close"
+              onClick={() => setDialog("")}
+            >
+              <X size={20} />
+            </button>
+          </div>
+          {dialog === "Message Recoup" ? (
+            <>
+              <div className="history" role="log">
+                {messages.length ? (
+                  messages.map((m) => (
+                    <div
+                      className={
+                        "message " + (m.role === "user" ? "you" : "agent")
+                      }
+                      key={m.id}
+                    >
+                      <b>{m.role === "user" ? "You" : "Recoup"}</b>
+                      <p>{m.content}</p>
+                    </div>
+                  ))
+                ) : (
+                  <p>Ask Recoup to find a gym membership to cancel.</p>
+                )}
+                {data?.missions
+                  .filter((m) => m.status === "awaiting_approval")
+                  .map((m) => (
+                    <MissionCard
+                      key={m.id}
+                      mission={m}
+                      busy={busy || offline}
+                      act={mutate}
+                      evidence={() => viewEvidence(m.id)}
+                    />
+                  ))}
+              </div>
+              {error && (
+                <p className="notice" role="alert">
+                  {error}
+                </p>
+              )}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (input.trim())
+                    void mutate("messages", { content: input.trim() });
+                }}
+              >
+                <input
+                  autoComplete="off"
+                  aria-label="Message"
+                  placeholder="Message Recoup…"
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  maxLength={2000}
+                />
+                <button
+                  className="primary"
+                  aria-label="Send Message"
+                  disabled={busy || !input.trim()}
+                >
+                  <Send size={18} />
+                </button>
+              </form>
+            </>
+          ) : dialog === "Mission Evidence" ? (
+            <div className="evidence">
+              {evidenceError ? (
+                <p role="alert">{evidenceError}</p>
+              ) : evidence === null ? (
+                <p>Loading evidence…</p>
+              ) : evidence.length ? (
+                evidence.map((e, i) => (
+                  <article key={i}>
+                    <b>{e.source}</b>
+                    <p>
+                      {typeof e.observed_state === "string"
+                        ? e.observed_state
+                        : JSON.stringify(e.observed_state)}
+                    </p>
+                    {e.confirmation_reference && (
+                      <small>{e.confirmation_reference}</small>
+                    )}
+                  </article>
+                ))
+              ) : (
+                <p>No evidence has been recorded yet.</p>
+              )}
+            </div>
+          ) : (
+            <p>
+              {dialog === "Your Home"
+                ? "Your adventurer starts here."
+                : "There are no active missions at this location."}
+            </p>
+          )}
+        </div>
+      </dialog>
+    </div>
+  );
+}
