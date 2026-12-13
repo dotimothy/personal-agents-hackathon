@@ -1,7 +1,10 @@
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+
 from fastapi.testclient import TestClient
 import pytest
 
-from backend import savings_activity, store
+from backend import auto_mode, conversation, engine, savings_activity, store
 from backend.integrations import photon_gateway as gateway, photon_protocol as protocol
 from scripts import demo
 from test_photon_protocol import CONFIG, event, identifier, signed
@@ -24,11 +27,21 @@ def test_demo_requires_exact_verified_recipient():
 
 def test_invitation_then_signed_reply_starts_run(tmp_path, monkeypatch):
     monkeypatch.setenv("RECOUP_DB_PATH", str(tmp_path / "demo.db"))
+    monkeypatch.setenv("RECOUP_DEMO_WAIT", "1")
     monkeypatch.setenv("RECOUP_OPENAI_ENABLED", "0")
     monkeypatch.setenv("RECOUP_PROVIDERS", "0")
     store.initialize()
+    engine.tick(None)
+    assert not auto_mode.tick()
     with store.database(write=True) as db:
         gateway.initialize(db)
+        dashboard = store.dashboard(db)
+        assert dashboard["missions"] == []
+        assert dashboard["verified_recovery_cents"] == dashboard["estimated_annual_savings_cents"] == dashboard["pending_opportunities"] == 0
+        assert not db.execute("SELECT 1 FROM messages").fetchone()
+        assert not db.execute("SELECT 1 FROM traces").fetchone()
+        conversation.respond(db, "Don't save me money", route=SimpleNamespace(intent="savings_scan"))
+        assert savings_activity.latest(db) is None
     with store.database() as db:
         message = demo.transaction_message(list(demo.discovery.transactions(db, store.USER)))
     key = demo.enqueue(CONFIG, message)
@@ -48,16 +61,28 @@ def test_invitation_then_signed_reply_starts_run(tmp_path, monkeypatch):
         assert "save me money" in sent[0]
         assert savings_activity.latest(db) is None
         assert savings_activity.pending_invitation(db) == "accepted"
-    body, headers = signed(event("Save me money"))
+    old_event = event("Save me money")
+    old_event["data"]["object"]["createdAt"] = (datetime.now(UTC) - timedelta(days=1)).isoformat()
+    fresh_event = event("Save me money")
+    fresh_event["data"]["object"]["createdAt"] = datetime.now(UTC).isoformat()
     monkeypatch.setattr(gateway.photon_config, "load_config", lambda: CONFIG)
     monkeypatch.setattr(protocol, "send_reply", capture)
     with TestClient(gateway.app) as client:
+        body, headers = signed(old_event)
+        assert client.post("/webhooks/photon", content=body, headers=headers).status_code == 200
+        with store.database() as db:
+            assert savings_activity.latest(db) is None
+            assert not db.execute("SELECT 1 FROM photon_incoming").fetchone()
+        body, headers = signed(fresh_event)
         assert client.post("/webhooks/photon", content=body, headers=headers).status_code == 200
     gateway.deliver_one(CONFIG, send=capture)
     with store.database() as db:
         run = savings_activity.latest(db)
         assert savings_activity.pending_invitation(db) is None
         assert run["channel"] == "photon" and run["savings_cents"] == 24000
+        dashboard = store.dashboard(db)
+        assert dashboard["pending_opportunities"] == 1
+        assert dashboard["estimated_annual_savings_cents"] == dashboard["verified_recovery_cents"] == 0
         assert not db.execute("SELECT 1 FROM approvals").fetchone()
 
 
@@ -66,6 +91,7 @@ def test_launcher_reuses_gateway_and_waits_for_captured_send(tmp_path, monkeypat
     import json
     monkeypatch.setenv("RECOUP_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("RECOUP_DB_PATH", str(tmp_path / "recoup.sqlite3"))
+    monkeypatch.setenv("RECOUP_DEMO_WAIT", "1")
     monkeypatch.setenv("RECOUP_DEMO_RECIPIENT", PHONE)
     monkeypatch.setattr(demo.sys, "argv", ["demo.sh"])
     monkeypatch.setattr(demo.photon_config, "load_config", lambda: CONFIG)
@@ -86,6 +112,21 @@ def test_launcher_reuses_gateway_and_waits_for_captured_send(tmp_path, monkeypat
     assert len(sent) == 1 and sent[0].startswith("Your demo transactions\n2026-12-13")
     assert "[[LEDGER]]" not in sent[0]
     assert "Photon accepted" in capsys.readouterr().out
+    with store.database() as db:
+        assert store.demo_auto_approve(db)
+
+
+def test_fresh_demo_uses_separate_databases(tmp_path, monkeypatch):
+    monkeypatch.setenv("RECOUP_DATA_DIR", str(tmp_path))
+    existing = tmp_path / "recoup.sqlite3"
+    existing.write_text("previous demo")
+    first = demo.fresh_demo_environment()
+    second = demo.fresh_demo_environment()
+    assert first["RECOUP_DEMO_WAIT"] == second["RECOUP_DEMO_WAIT"] == "1"
+    assert first["RECOUP_DATA_DIR"] != second["RECOUP_DATA_DIR"]
+    assert first["RECOUP_DB_PATH"] != second["RECOUP_DB_PATH"]
+    assert first["RECOUP_MERCHANT_DB_PATH"] != second["RECOUP_MERCHANT_DB_PATH"]
+    assert existing.read_text() == "previous demo"
 
 
 def test_move_cancels_before_separate_enrollment_and_verifies(portal, tmp_path, monkeypatch):
@@ -101,7 +142,10 @@ def test_move_cancels_before_separate_enrollment_and_verifies(portal, tmp_path, 
         moving.tick()
         with store.database() as db:
             plan = moving.latest(db)
-            code = db.execute("SELECT substr(id,1,8) FROM move_orders").fetchone()[0]
+            order = db.execute("SELECT id,plan_number FROM move_orders").fetchone()
+            code = f"#{order['plan_number']}"
+            prompt = db.execute("SELECT content FROM messages ORDER BY id DESC LIMIT 1").fetchone()[0]
+            assert f"Approve Move {code}" in prompt and order["id"][:8] not in prompt
         assert plan["checked"] == 28 and plan["status"] == "review"
         assert {"Demo Internet", "River City Electric"} == {
             s["merchant"] for s in plan["services"] if s["kind"] in {"internet","electricity"}}
@@ -131,3 +175,38 @@ def test_move_cancels_before_separate_enrollment_and_verifies(portal, tmp_path, 
         with store.database() as db:
             assert moving.latest(db)["status"] == "completed"
             assert len(browser_activity.frames(db)) == 4
+
+
+def test_demo_auto_approval_verifies_synthetic_workflows(portal, tmp_path, monkeypatch):
+    from backend import gym_browser, moving
+    from backend.integrations import local_mail
+    monkeypatch.setenv("RECOUP_DB_PATH", str(tmp_path / "demo.sqlite3"))
+    monkeypatch.setenv("RECOUP_DEMO_WAIT", "1")
+    monkeypatch.setenv("RECOUP_PROVIDERS", "0")
+    store.initialize()
+    with store.database(write=True) as db:
+        gateway.initialize(db)
+    demo.enqueue(CONFIG, "Demo invitation", auto_approve=True)
+    with portal():
+        engine.tick(gym_browser)
+        with store.database(write=True) as db:
+            assert store.current(db)["status"] == "waiting"
+            assert local_mail.state(db, store.USER)["refund"]["status"] == "awaiting_approval"
+            conversation.respond(db, "Save me money")
+            conversation.respond(db, "Save me money")
+            assert db.execute("SELECT count(*) FROM local_mail_approvals").fetchone()[0] == 1
+            assert savings_activity.latest(db)["timeline"][0]["sponsor"] == "Photon"
+        for _ in range(4):
+            engine.tick(gym_browser)
+        with store.database(write=True) as db:
+            assert store.current(db)["status"] == "completed"
+            conversation.respond(db, "I'm moving to a new place")
+        moving.tick()
+        moving.tick()
+        with store.database(write=True) as db:
+            assert moving.latest(db)["status"] == "old_cancelled"
+            conversation.respond(db, "San José")
+            assert moving.latest(db)["status"] == "enrollment_queued"
+        moving.tick()
+        with store.database() as db:
+            assert moving.latest(db)["status"] == "completed"

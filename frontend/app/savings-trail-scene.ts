@@ -1,3 +1,4 @@
+import type { BoardPiece } from "../lib/board-pieces";
 import {
   BoxGeometry,
   type BufferGeometry,
@@ -13,9 +14,11 @@ import {
   Shape,
   SphereGeometry,
   Vector2,
+  Vector3,
   WebGLRenderer,
 } from "three";
 
+export type LandmarkPiece = BoardPiece & { landmark: number };
 export type TrailPoint = readonly [number, number];
 
 const viewHeight = 7;
@@ -38,7 +41,7 @@ const trees: TrailPoint[] = [
   [73, 82], [69, 81], [55, 85], [38, 75], [36, 80], [22, 80], [9, 74],
 ];
 
-export function mountTrailScene(canvas: HTMLCanvasElement) {
+export function mountTrailScene(canvas: HTMLCanvasElement, landmarks: number[][]) {
   const context = canvas.getContext("webgl2", { alpha: true, antialias: true });
   if (!context) return;
 
@@ -114,18 +117,48 @@ export function mountTrailScene(canvas: HTMLCanvasElement) {
     forest.add(tree);
   });
 
+  // Small buildings sit above their HTML signposts in the same camera coordinates.
+  const wall = new BoxGeometry(0.48, 0.36, 0.38);
+  const roof = new CylinderGeometry(0, 0.43, 0.27, 4);
+  const door = new BoxGeometry(0.12, 0.20, 0.025);
+  const tower = new CylinderGeometry(0.12, 0.16, 0.49, 8);
+  [wall, roof, door, tower].forEach(shape => geometries.add(shape));
+  const roofColors = [0x974e39, 0x486e66, 0x596d85, 0xa86348, 0x637989, 0x636b86,
+    0xb0773d, 0x44745b, 0xa95845, 0x667584, 0xba6248, 0x597a62];
+  const buildings = landmarks.map((_, index) => {
+    const group = new Group();
+    place(group, wall, index === 9 ? 0xafb9a5 : 0xf1d9a3, 0, 0.18, 0);
+    const cap = place(group, roof, roofColors[index], 0, 0.48, 0);
+    cap.rotation.y = Math.PI / 4;
+    place(group, door, 0x483e32, 0, 0.1, 0.20);
+    if ([2, 4, 5, 9].includes(index)) place(group, tower, 0xcfbd96, 0.22, 0.25, -0.06);
+    if ([1, 6, 8, 10].includes(index)) {
+      place(group, wall, 0xd1ac78, -0.30, 0.13, 0.04).scale.setScalar(0.75);
+      place(group, roof, roofColors[index], -0.30, 0.36, 0.04).scale.setScalar(0.75);
+    }
+    group.rotation.y = -0.31;
+    scene.add(group);
+    return group;
+  });
+
   const explorer = new Group();
   scene.add(explorer);
   explorer.rotation.y = -0.23;
   explorer.scale.setScalar(1.22);
   place(explorer, base, 0xe6b65b, 0, 0.10, 0);
   place(explorer, coat, 0x246349, 0, 0.32, 0);
-  place(explorer, pack, 0x965c36, 0, 0.36, -0.16);
+  const pouch = place(explorer, pack, 0xd99b36, -0.09, 0.30, 0.18);
+  const sash = place(explorer, pack, 0xe8bc54, 0, 0.42, 0.15);
+  sash.scale.set(0.30, 1.22, 0.45);
+  sash.rotation.z = -0.62;
+  const hand = place(explorer, head, 0xefbd84, 0.24, 0.43, 0.14);
+  hand.scale.setScalar(0.48);
   place(explorer, brim, 0xf0c66a, 0, 0.48, 0).scale.setScalar(0.72);
   place(explorer, head, 0xefbd84, 0, 0.60, 0.02);
   place(explorer, brim, 0x64482c, 0, 0.69, 0);
   place(explorer, hat, 0x916b40, 0, 0.75, 0);
-  place(explorer, coin, 0xffcb53, 0.22, 0.41, 0.14).rotation.x = Math.PI / 2;
+  const idleCoin = place(explorer, coin, 0xffcb53, 0.22, 0.41, 0.14);
+  idleCoin.rotation.x = Math.PI / 2;
 
   let width = terrainWidth;
   let frame = 0;
@@ -133,12 +166,65 @@ export function mountTrailScene(canvas: HTMLCanvasElement) {
   let target: TrailPoint | undefined;
   let disposed = false;
 
-  const draw = () => {
+  type Token = {
+    mesh: Group; landmark: number; phase: BoardPiece["phase"];
+    started: number; duration: number; slot: number; depositAt?: number;
+  };
+  const tokens = new Map<string, Token>();
+  const palm = new Vector3();
+  const pocket = new Vector3();
+  type Walk = {from: TrailPoint; to: TrailPoint; started: number};
+  let walk: Walk | undefined;
+  const pickups: Walk[] = [];
+
+  function draw(now = performance.now()) {
     if (disposed || !current) return;
+    cancelAnimationFrame(frame);
+    while (pickups.length && now >= pickups[0].started + 1100) {
+      current = pickups.shift()!.to;
+      if (!pickups.length && target) walk = {from: current, to: target, started: now};
+    }
+    const leg = pickups[0] ?? walk;
+    if (leg) {
+      const t = Math.max(0, Math.min(1, (now - leg.started) / (pickups.length ? 550 : 650)));
+      const ease = 1 - (1 - t) ** 3;
+      current = [leg.from[0] + (leg.to[0] - leg.from[0]) * ease,
+        leg.from[1] + (leg.to[1] - leg.from[1]) * ease];
+      if (t >= 1 && !pickups.length) walk = undefined;
+    }
     const [x, y] = current;
     explorer.position.set((x / 100 - 0.5) * width, 0, ((y / 100 - 0.5) * viewHeight - 0.46) / slope);
+    hand.getWorldPosition(palm);
+    pouch.getWorldPosition(pocket);
+    let inTransit = false;
+    for (const token of tokens.values()) {
+      if (!token.mesh.visible) continue;
+      if (token.depositAt !== undefined && now >= token.depositAt) {
+        token.phase = "pocketed";
+        token.started = token.depositAt;
+        token.depositAt = undefined;
+        token.duration = token.duration === 0 ? 0 : 750;
+      }
+      const t = token.duration ? Math.max(0, Math.min(1, (now - token.started) / token.duration)) : 1;
+      const ease = t * t * (3 - 2 * t);
+      if (token.phase === "carrying") {
+        token.mesh.position.copy(buildings[token.landmark].position).lerp(palm, ease);
+        token.mesh.position.x += (0.08 + token.slot * 0.17) * ease;
+        token.mesh.position.y += Math.sin(t * Math.PI) * 0.90 + 0.05 * ease;
+        token.mesh.scale.setScalar(1 - 0.47 * ease);
+      } else {
+        token.mesh.position.copy(palm);
+        token.mesh.position.x += 0.08 + token.slot * 0.17;
+        token.mesh.position.lerp(pocket, ease);
+        token.mesh.position.y += Math.sin(t * Math.PI) * 0.30;
+        token.mesh.scale.setScalar(0.53 * (1 - ease));
+        if (t >= 1) token.mesh.visible = false;
+      }
+      inTransit ||= t < 1 || token.depositAt !== undefined;
+    }
     renderer.render(scene, camera);
-  };
+    if (walk || pickups.length || inTransit) frame = requestAnimationFrame(draw);
+  }
 
   const resize = () => {
     const { clientWidth, clientHeight } = canvas;
@@ -151,6 +237,12 @@ export function mountTrailScene(canvas: HTMLCanvasElement) {
     forest.children.forEach((tree, index) => {
       tree.position.x = (trees[index][0] / 100 - 0.5) * width;
     });
+    const offset = window.matchMedia("(max-width: 760px)").matches ? 2 : 0;
+    buildings.forEach((building, index) => {
+      const coords = landmarks[index];
+      building.position.set((coords[offset] / 100 - 0.5) * width, 0,
+        ((coords[offset + 1] / 100 - 0.5) * viewHeight - 0.20) / slope);
+    });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
     renderer.setSize(clientWidth, clientHeight, false);
     draw();
@@ -162,28 +254,52 @@ export function mountTrailScene(canvas: HTMLCanvasElement) {
   return {
     redraw: draw,
     move(point: TrailPoint, reduced: boolean) {
-      if (target === point && !reduced) return;
+      if (target && target[0] === point[0] && target[1] === point[1] && !reduced) return;
       target = point;
-      cancelAnimationFrame(frame);
-      const from = current;
-      if (!from || reduced || (from[0] === point[0] && from[1] === point[1])) {
-        current = point;
-        draw();
-        return;
+      if (reduced) pickups.length = 0;
+      walk = current && !reduced ? { from: current, to: point, started: performance.now() } : undefined;
+      if (!walk) current = point;
+      draw();
+    },
+    carry(pieces: LandmarkPiece[], reduced: boolean) {
+      for (const [key, token] of tokens) {
+        if (!pieces.some(piece => piece.key === key)) {
+          scene.remove(token.mesh);
+          tokens.delete(key);
+        }
       }
-
-      const start = performance.now();
-      const step = (now: number) => {
-        const progress = Math.min((now - start) / 650, 1);
-        const eased = 1 - (1 - progress) ** 3;
-        current = [
-          from[0] + (point[0] - from[0]) * eased,
-          from[1] + (point[1] - from[1]) * eased,
-        ];
-        draw();
-        if (progress < 1) frame = requestAnimationFrame(step);
-      };
-      frame = requestAnimationFrame(step);
+      let slot = 0;
+      for (const piece of pieces) {
+        let token = tokens.get(piece.key);
+        if (!token) {
+          // A completed item loaded from history already lives in the sash.
+          if (piece.phase === "pocketed") continue;
+          const mesh = buildings[piece.landmark].clone();
+          scene.add(mesh);
+          let liftAt = performance.now();
+          if (!reduced && current) {
+            const previous = pickups.at(-1);
+            const coords = landmarks[piece.landmark];
+            const offset = window.matchMedia("(max-width: 760px)").matches ? 2 : 0;
+            const started = previous ? previous.started + 1100 : liftAt;
+            pickups.push({from: previous?.to ?? current, to: [coords[offset] + 2, coords[offset + 1] + 6], started});
+            liftAt = started + 550;
+          }
+          token = { mesh, landmark: piece.landmark, phase: piece.phase, slot,
+            started: liftAt, duration: reduced ? 0 : 500 };
+          tokens.set(piece.key, token);
+        } else if (piece.phase === "pocketed" && token.phase === "carrying") {
+          // A fast merchant response can arrive before the character reaches the landmark.
+          token.depositAt ??= Math.max(performance.now(), token.started + token.duration + 180);
+        }
+        if (reduced) {
+          token.duration = 0;
+          if (token.depositAt !== undefined) token.depositAt = performance.now();
+        }
+        if (token.phase === "carrying") token.slot = slot++;
+      }
+      idleCoin.visible = slot === 0;
+      draw();
     },
     dispose() {
       disposed = true;

@@ -7,6 +7,7 @@ import logging
 import os
 import time
 from contextlib import asynccontextmanager
+from datetime import datetime
 
 from fastapi import FastAPI, HTTPException, Request
 
@@ -137,6 +138,11 @@ async def lifespan(app):
     store.initialize()
     with store.database(write=True) as db:
         initialize(db)
+        app.state.demo_started_at = (
+            datetime.fromisoformat(store.current(db)["created_at"])
+            if os.getenv("RECOUP_DEMO_WAIT") == "1"
+            else None
+        )
     app.state.config = config
     stop = asyncio.Event()
     task = asyncio.create_task(dispatch(config, stop))
@@ -170,7 +176,9 @@ async def webhook(request: Request):
             raise HTTPException(413, "Event too large.")
         body.extend(chunk)
     try:
-        event = photon_protocol.parse_event(bytes(body), request.headers, config)
+        event = photon_protocol.parse_event(
+            bytes(body), request.headers, config, not_before=request.app.state.demo_started_at
+        )
     except PermissionError:
         raise HTTPException(403, "Event could not be authenticated.") from None
     except ValueError:

@@ -260,7 +260,7 @@ def finish_scan(revision, next_due):
                                 (run_id, next_due)).fetchone()
             if not active:
                 return False
-            savings_activity.analysis(db, run_id, subscriptions, executor)
+            savings_activity.analysis(db, run_id, subscriptions, executor, entries_checked=len(rows))
             savings_activity.step(db, run_id, "Notte", "running", "Checking the merchant catalog for an equivalent plan.")
     offer, notte = gym_browser.read_catalog_offer()
     with store.database(write=True) as db:

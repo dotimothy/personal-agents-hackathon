@@ -3,12 +3,14 @@
 import argparse
 import os
 from pathlib import Path
+import shutil
 import signal
 import socket
 import subprocess
 import sys
 import time
 from contextlib import ExitStack
+from tempfile import TemporaryDirectory, mkdtemp
 from urllib.error import URLError
 from urllib.request import ProxyHandler, build_opener
 
@@ -40,18 +42,53 @@ def stop(process):
             process.wait()
 
 
+def fresh_demo_environment():
+    base = Path(os.getenv("RECOUP_DATA_DIR", ROOT / ".recoup" / "demos")).expanduser().resolve()
+    base.mkdir(mode=0o700, parents=True, exist_ok=True)
+    directory = Path(mkdtemp(prefix="demo-", dir=base))
+    return {
+        "RECOUP_DATA_DIR": str(directory),
+        "RECOUP_DB_PATH": str(directory / "recoup.sqlite3"),
+        "RECOUP_MERCHANT_DB_PATH": str(directory / "merchant.sqlite3"),
+        "RECOUP_DEMO_WAIT": "1",
+    }
+
+
+def demo_frontend(source, directory):
+    """Keep a running demo's pages and assets on the same production build."""
+    destination = directory / "frontend"
+    if (destination / ".next" / "BUILD_ID").is_file():
+        return destination
+    build_id = (source / ".next" / "BUILD_ID").read_text()
+    with TemporaryDirectory(prefix=".frontend-", dir=directory) as temp:
+        staged = Path(temp) / "frontend"
+        staged.mkdir()
+        shutil.copytree(source / ".next", staged / ".next",
+                        ignore=shutil.ignore_patterns("cache", "dev", "trace", "diagnostics"))
+        shutil.copytree(source / "public", staged / "public")
+        for name in ("next.config.mjs", "package.json"):
+            shutil.copyfile(source / name, staged / name)
+        (staged / "node_modules").symlink_to(source / "node_modules", target_is_directory=True)
+        if (source / ".next" / "BUILD_ID").read_text() != build_id:
+            raise RuntimeError("The dashboard build changed during setup. Restart the demo after the build finishes.")
+        staged.replace(destination)
+    return destination
+
+
 def serve():
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--photon", action="store_true", help="Enable Photon messaging for the synthetic demo")
     modes.add_argument("--offline", action="store_true", help="Run the local fixture demo (default)")
-    parser.add_argument("--demo", action="store_true", help="Use synthetic demo data (default)")
+    parser.add_argument("--demo", action="store_true", help="Start a fresh session and wait for a savings request")
     parser.add_argument("--providers", action="store_true", help="Enable configured Notte and TraceRoot scan adapters")
     args = parser.parse_args()
     if args.offline and args.providers:
         parser.error("--offline and --providers cannot be used together")
     binding = ""
     os.chdir(ROOT)
+    if args.demo:
+        os.environ.update(fresh_demo_environment())
     directory = Path(os.environ.get("RECOUP_DATA_DIR", ROOT / ".recoup")).resolve()
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     ports = [int(os.environ.get(key, default)) for key, default in [
@@ -79,6 +116,8 @@ def serve():
     frontend = ROOT / "frontend"
     if not (frontend / ".next/BUILD_ID").is_file():
         raise RuntimeError("Frontend build missing. Run ./setup.sh --offline.")
+    if os.getenv("RECOUP_DEMO_WAIT") == "1":
+        frontend = demo_frontend(frontend, directory)
     env = dict(os.environ, NEXT_TELEMETRY_DISABLED="1", RECOUP_API_PORT=api_port,
                RECOUP_MERCHANT_PORT=merchant_port, RECOUP_WEB_PORT=web_port, RECOUP_PHOTON_ENABLED="1" if args.photon else "0")
     env.update(RECOUP_OPENAI_ENABLED="1" if args.photon or args.providers else "0",

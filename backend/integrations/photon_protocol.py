@@ -5,6 +5,7 @@ import math
 import re
 import time
 from collections.abc import Mapping
+from datetime import datetime
 from email.utils import parsedate_to_datetime
 
 from standardwebhooks.webhooks import Webhook, WebhookVerificationError
@@ -28,7 +29,7 @@ def _matches_user(user, user_id, kind, project, platform):
             and user.get("projectId") == project and user.get("platform") == platform)
 
 
-def parse_event(raw: bytes, headers: Mapping[str, str], config):
+def parse_event(raw: bytes, headers: Mapping[str, str], config, *, not_before: datetime | None = None):
     """Return normalized text after authentication. Caller durably deduplicates both IDs."""
     headers = {name.lower(): value for name, value in headers.items()}
     try:
@@ -83,6 +84,15 @@ def parse_event(raw: bytes, headers: Mapping[str, str], config):
     text = content.get("text")
     if not _valid_id(message_id, "msg") or not isinstance(text, str) or not text.strip() or len(text) > 2000:
         raise ValueError("Invalid message ID or text length.")
+    if not_before is not None:
+        created_at = message.get("createdAt") or event.get("timestamp")
+        if not isinstance(created_at, str):
+            raise ValueError("Missing Photon message timestamp.")
+        created = datetime.fromisoformat(created_at)
+        if created.tzinfo is None:
+            raise ValueError("Missing timezone on Photon message timestamp.")
+        if created < not_before:
+            return None
     return {"event_id": event_id, "message_id": message_id, "content": text}
 
 

@@ -16,6 +16,7 @@ GYM_STATUS = re.compile(
     r"(?:gym|membership|cancellation) status)\b"
 )
 GYM_PROGRESS = {
+    "waiting": "Say “save me money” to start looking for savings in your demo transactions.",
     "discovered": "I found your Demo Fitness membership and still need to check the cancellation terms.",
     "researching": "I’m checking what it would take to cancel your Demo Fitness membership.",
     "awaiting_approval": "I’ve checked the terms. I’m waiting for your approval before I cancel.",
@@ -94,6 +95,7 @@ SAVINGS_REQUEST = re.compile(
     r"(?:find|look for) (?:me |us )?(?:some )?(?:savings|ways to save)|"
     r"where can (?:i|we) save|help (?:me|us) save)\b"
 )
+SAVINGS_NEGATION = re.compile(r"\b(?:don’t|don't|do not|stop|never)\b")
 TRANSACTION_REQUEST = re.compile(r"\b(?:transactions?|transcations?|transations?|recent (?:charges|purchases))\b")
 
 
@@ -111,8 +113,18 @@ def transaction_reply(db):
     return "\n".join(lines) + "\n\nReply “save me money” to check these bills for savings."
 
 
+def request_demo_refund(db):
+    refund = local_mail.state(db, store.USER)["refund"]
+    if refund["status"] != "awaiting_approval":
+        return None
+    local_mail.send_request(db, store.USER, refund["revision"])
+    store.event(db, "demo.approved", {"action": "price_adjustment", "revision": refund["revision"]})
+    return "I sent the demo store a price-adjustment request for your laptop."
+
+
 def savings_workflow(db, binding, model_used=False):
-    recurring = discovery.recurring_charges(db, store.USER, deal_scan.DEMO_DATE)
+    rows = discovery.charge_rows(db, store.USER, deal_scan.DEMO_DATE)
+    recurring = discovery.monthly_payments(rows, deal_scan.DEMO_DATE)
     result = deal_scan.scan(db, store.USER, subscriptions=recurring)
     findings = []
     for deal in result["deals"]:
@@ -123,9 +135,17 @@ def savings_workflow(db, binding, model_used=False):
     mission = store.mission(db)
     prompt = None
     if (usage["eligible"] and any(s["merchant"] == usage["merchant"] for s in recurring)
-            and mission["status"] in {"discovered", "researching", "awaiting_approval"}):
-        proposal, prompt = gym_reply(db, binding)
+            and mission["status"] in {"waiting", "discovered", "researching", "awaiting_approval"}):
+        store.begin_demo_discovery(db)
+        if store.demo_auto_approve(db):
+            proposal = "I’ll use demo auto-approval once the merchant confirms a zero cancellation fee."
+        else:
+            proposal, prompt = gym_reply(db, binding)
         findings.append(f"Your last gym visit was {usage['unused_days']} days ago. {proposal}")
+    if store.demo_auto_approve(db):
+        notice = request_demo_refund(db)
+        if notice:
+            findings.append(notice)
     if not findings:
         findings.append("I checked your recurring payments and found no new savings opportunity."
                         if recurring else "I couldn’t find a recurring monthly charge in your transactions.")
@@ -140,7 +160,7 @@ def savings_workflow(db, binding, model_used=False):
             db.execute("""INSERT INTO requested_scans(user_id,requested_at,run_id) VALUES(?,?,?)
                           ON CONFLICT(user_id) DO UPDATE SET run_id=excluded.run_id""", (store.USER, store.now(), run_id))
         else:
-            savings_activity.analysis(db, run_id, recurring, "Local analysis")
+            savings_activity.analysis(db, run_id, recurring, "Local analysis", entries_checked=len(rows))
             savings_activity.finish(db, run_id, result["deals"], "Local offer catalog", None)
     store.event(db, "savings.requested", {"channel": "photon" if binding else "web"})
     if providers and result["deals"]:
@@ -149,9 +169,25 @@ def savings_workflow(db, binding, model_used=False):
 
 
 def answer(db, content, binding, route=None):
+    if store.demo_auto_approve(db):
+        if re.fullmatch(r"(?:please )?(?:get|request|claim|send|file) (?:my |the |a )?(?:laptop )?(?:refund|price adjustment)(?: request)?[.!]?", content, re.I):
+            notice = request_demo_refund(db)
+            if notice:
+                return notice, None
+            return offline_answer(db, "refund status", binding)
+        if re.fullmatch(r"(?:please )?cancel (?:my |the )?(?:gym|demo fitness)(?: membership)?[.!]?", content, re.I):
+            store.begin_demo_discovery(db)
+            item = store.mission(db)
+            if item["status"] in {"discovered", "researching", "awaiting_approval"}:
+                return "I’ll check the gym terms and use demo auto-approval if there’s no cancellation fee.", None
+            return gym_progress(item), None
     if route is not None:
         if route.intent == "savings_scan":
-            _, prompt = savings_workflow(db, binding, model_used=True)
+            if store.current(db)["status"] == "waiting" and not savings_requested(content.lower()):
+                return "Say “save me money” when you’re ready for me to check your bills.", None
+            result, prompt = savings_workflow(db, binding, model_used=True)
+            if store.demo_auto_approve(db):
+                return result, None
             if prompt:
                 receipt, _ = gym_terms(prompt, binding)
                 return route.reply + "\n\n" + receipt, prompt
@@ -173,12 +209,16 @@ def answer(db, content, binding, route=None):
     return offline_answer(db, content, binding)
 
 
+def savings_requested(words):
+    return bool(SAVINGS_REQUEST.search(words) and not SAVINGS_NEGATION.search(words))
+
+
 def offline_answer(db, content, binding):
     card_response = card_chat.reply(db, store.USER, content, compact=bool(binding))
     if card_response is not None:
         return card_response, None
     words = content.lower()
-    if SAVINGS_REQUEST.search(words) and not re.search(r"\b(?:don’t|don't|do not|stop|never)\b", words):
+    if savings_requested(words):
         return savings_workflow(db, binding)
     if TRANSACTION_REQUEST.search(words):
         return transaction_reply(db), None
@@ -236,7 +276,11 @@ def route_message(content, channel="web"):
     # Only the user's verbatim decision can consume a consent prompt.
     if DECISION.fullmatch(content.strip()) or moving.DECIDE.fullmatch(content.strip()):
         return None
-    return openai_chat.route(content, channel)
+    route = openai_chat.route(content, channel)
+    if route and route.intent != "savings_scan" and re.fullmatch(r"save me money[.!?]*", content.strip().lower()):
+        # The dashboard button and the invitation both use this explicit command.
+        return None
+    return route
 
 
 def respond(db, content, *, channel="web", photon_identity=None, route=None):

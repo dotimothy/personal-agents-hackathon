@@ -102,9 +102,10 @@ def dashboard():
         last = db.execute("""SELECT json_extract(payload, '$.provider') FROM events
                              WHERE user_id=? AND type='message.created'
                              AND json_extract(payload, '$.provider') IS NOT NULL
-                             ORDER BY event_id DESC LIMIT 1""", (store.USER,)).fetchone()
+                             AND json_extract(payload, '$.message_id') > ?
+                             ORDER BY event_id DESC LIMIT 1""", (store.USER, store.local_chat_cutoff(db))).fetchone()
         return dict(store.dashboard(db), move_plan=moving.latest(db), cancellation_frames=browser_activity.frames(db),
-                    demo_invitation=savings_activity.pending_invitation(db), savings_run=savings_activity.latest(db), last_chat_provider=last[0] if last else None, auto_scan=auto_mode.overview(db), photon_enabled=os.environ.get("RECOUP_PHOTON_ENABLED") == "1")
+                    demo_auto_approve=store.demo_auto_approve(db), demo_invitation=savings_activity.pending_invitation(db), savings_run=savings_activity.latest(db), last_chat_provider=last[0] if last else None, auto_scan=auto_mode.overview(db), photon_enabled=os.environ.get("RECOUP_PHOTON_ENABLED") == "1")
 
 
 @app.get("/missions", response_model=list[Mission])
@@ -220,7 +221,17 @@ def request_price_adjustment(approval: MailApproval):
 @app.get("/messages")
 def messages():
     with store.database() as db:
-        return [dict(r) for r in db.execute("SELECT * FROM messages ORDER BY id")]
+        return [dict(r) for r in db.execute(
+            "SELECT * FROM messages WHERE id > ? ORDER BY id", (store.local_chat_cutoff(db),)
+        )]
+
+
+@app.delete("/messages", status_code=204, dependencies=[Depends(mutation)])
+def clear_messages():
+    if os.getenv("RECOUP_PHOTON_ENABLED") == "1":
+        raise HTTPException(409, "Clear Chat is available in the local chat fallback.")
+    with store.database(write=True) as db:
+        store.clear_local_chat(db)
 
 
 @app.post("/messages", dependencies=[Depends(mutation)])

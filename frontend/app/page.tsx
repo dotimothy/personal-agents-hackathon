@@ -9,24 +9,29 @@ import {
   Compass,
   CreditCard,
   Dumbbell,
+  Ellipsis,
   Flag,
   LayoutGrid,
   Receipt,
   MessageCircle,
   Mail,
+  PanelLeftClose,
+  PanelLeftOpen,
   Search,
   Send,
   Settings,
   ShieldCheck,
   Sprout,
   Telescope,
+  Trash2,
   Vault,
   X,
 } from "lucide-react";
-import { AutoMode } from "./auto-mode";
+import { SettingsPage } from "./auto-mode";
 import { Inbox } from "./inbox";
 import { MyCards } from "./my-cards";
-import { MerchantView } from "./merchant-view";
+import { DemoSplash } from "./demo-splash";
+import "./saving-board.css";
 import type { Transaction } from "../lib/contracts";
 import { Board } from "./board";
 import {
@@ -41,7 +46,7 @@ import {
 } from "../lib/contracts";
 
 const nav = [
-  { name: "Game Board", icon: LayoutGrid },
+  { name: "Saving Board", icon: LayoutGrid },
   { name: "Agent Missions", icon: Flag },
   { name: "Your Vault", icon: Vault },
   { name: "Inbox", icon: Mail },
@@ -49,6 +54,11 @@ const nav = [
   { name: "Transactions", icon: Receipt },
   { name: "Settings", icon: Settings },
 ];
+const mobileTabs = [
+  { label: "Board", ...nav[0] },
+  { label: "Missions", ...nav[1] },
+];
+const moreLinks = nav.slice(mobileTabs.length);
 function Metric({
   title,
   value,
@@ -153,7 +163,7 @@ function MissionCard({
 export default function Page() {
   const [transactions, setTransactions] = useState<Transaction[] | null>(null);
   const [transactionError, setTransactionError] = useState("");
-  const [view, setView] = useState("Game Board");
+  const [view, setView] = useState("Saving Board");
   const [data, setData] = useState<Dashboard | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [error, setError] = useState("");
@@ -164,10 +174,19 @@ export default function Page() {
   const [evidence, setEvidence] = useState<Evidence[] | null>(null);
   const [evidenceError, setEvidenceError] = useState("");
   const [input, setInput] = useState("");
+  const [confirmClearChat, setConfirmClearChat] = useState(false);
+  const [railCollapsed, setRailCollapsed] = useState(false);
   const [reduced, setReduced] = useState(true);
   const modal = useRef<HTMLDialogElement>(null);
+  const chatInput = useRef<HTMLInputElement>(null);
+  const chatHistory = useRef<HTMLDivElement>(null);
+  const stickToLatest = useRef(true);
+  const clearChatButton = useRef<HTMLButtonElement>(null);
+  const keepChatButton = useRef<HTMLButtonElement>(null);
   const refreshId = useRef(0);
   const mission = data?.missions[0];
+  const demoMode = data?.photon_enabled ? "Photon Demo" : "Offline Demo";
+  const latestMessage = messages.at(-1)?.id;
   const refresh = useCallback(async () => {
     const id = ++refreshId.current;
     try {
@@ -186,6 +205,7 @@ export default function Page() {
   }, []);
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get("view") === "transactions") setView("Transactions");
+    setRailCollapsed(localStorage.getItem("recoup-rail-collapsed") === "true");
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
     const preference = () =>
       setReduced(
@@ -209,6 +229,12 @@ export default function Page() {
     if (dialog && !modal.current?.open) modal.current?.showModal();
     else if (!dialog) modal.current?.close();
   }, [dialog]);
+  useEffect(() => {
+    const history = chatHistory.current;
+    if (dialog === "Message Recoup" && history && stickToLatest.current) {
+      history.scrollTop = history.scrollHeight;
+    }
+  }, [dialog, latestMessage]);
   const selectedMission = data?.missions.find((m) => m.id === evidenceId);
   useEffect(() => {
     if (dialog !== "Mission Evidence" || !evidenceId) return;
@@ -226,13 +252,23 @@ export default function Page() {
       stale = true;
     };
   }, [dialog, evidenceId, selectedMission?.revision]);
-  async function mutate(path: string, body: object) {
+  useEffect(() => {
+    if (confirmClearChat) keepChatButton.current?.focus();
+  }, [confirmClearChat]);
+  async function mutate(path: string, body: object, method: "POST" | "DELETE" = "POST") {
     if (busy) return;
     setBusy(true);
     setError("");
     try {
-      await request(path, body);
-      if (path === "messages") setInput("");
+      await request(path, body, method);
+      if (path === "messages") {
+        setInput("");
+        if (method === "DELETE") {
+          setMessages([]);
+          setConfirmClearChat(false);
+          chatInput.current?.focus();
+        }
+      }
     } catch (e) {
       setError(
         e instanceof Error ? e.message : "Could not complete the request.",
@@ -263,19 +299,26 @@ export default function Page() {
   }
   const openChat = () => {
     setError("");
+    setConfirmClearChat(false);
+    stickToLatest.current = true;
     setDialog("Message Recoup");
   };
+  const navigate = (nextView: string) => {
+    setDialog("");
+    setView(nextView);
+    window.scrollTo(0, 0);
+  };
   const pickSpace = (space: string) => {
-    if (space === "Refunds") setView("Inbox");
-    else if (space === "Rewards Center" || space === "Shopping District") setView("My Cards");
-    else if (space === "Bills") setView("Transactions");
-    else if (space === "Subscriptions" || space === "Utility Center") setView("Settings");
-    else if (space === "Your Vault") setView("Your Vault");
+    if (space === "Refunds") navigate("Inbox");
+    else if (space === "Rewards Center" || space === "Shopping District") navigate("My Cards");
+    else if (space === "Bills") navigate("Transactions");
+    else if (space === "Subscriptions" || space === "Utility Center") navigate("Settings");
+    else if (space === "Your Vault") navigate("Your Vault");
     else if (
       space === "Gym" ||
       space === "Opportunity Hub"
     )
-      setView("Agent Missions");
+      navigate("Agent Missions");
     else setDialog(space);
   };
   const missionCards = (
@@ -294,7 +337,7 @@ export default function Page() {
           {offline
             ? "Mission data is unavailable."
             : data
-              ? "Scan your demo transactions to find a mission."
+              ? "Select Save Me Money to look for opportunities in your demo transactions."
               : "Loading missions…"}
         </p>
       )}
@@ -329,22 +372,37 @@ export default function Page() {
     </section>
   );
   return (
-    <div className="shell">
+    <div className={"shell" + (view === "Saving Board" ? " board-home" : "")}
+      data-rail-collapsed={railCollapsed}>
+      <DemoSplash reduced={reduced} />
       <aside className="rail">
         <div className="brand">
           <img src="/recoup-saver.png" alt="" width={42} height={46} />
-          <span>Recoup.</span>
+          <span className="rail-wordmark">Recoup.</span>
         </div>
-        <nav aria-label="Main Navigation">
+        <button type="button" className="rail-toggle"
+          aria-controls="desktop-navigation"
+          aria-expanded={!railCollapsed}
+          aria-label={railCollapsed ? "Expand Sidebar" : "Collapse Sidebar"}
+          title={railCollapsed ? "Expand Sidebar" : "Collapse Sidebar"}
+          onClick={() => {
+            setRailCollapsed(!railCollapsed);
+            localStorage.setItem("recoup-rail-collapsed", String(!railCollapsed));
+          }}>
+          {railCollapsed ? <PanelLeftOpen size={17} aria-hidden="true" /> : <PanelLeftClose size={17} aria-hidden="true" />}
+        </button>
+        <span className="mode mobile-mode"><i />{demoMode}</span>
+        <nav id="desktop-navigation" aria-label="Main Navigation">
           {nav.map(({ name, icon: Icon }) => (
             <button
               className={view === name ? "active" : ""}
               aria-current={view === name ? "page" : undefined}
-              onClick={() => setView(name)}
+              aria-label={name}
+              onClick={() => navigate(name)}
               key={name}
             >
-              <Icon size={18} />
-              {name}
+              <Icon size={18} aria-hidden="true" />
+              <span className="rail-label">{name}</span>
             </button>
           ))}
         </nav>
@@ -368,12 +426,12 @@ export default function Page() {
           </div>
           <span className="mode">
             <i />
-            {data?.photon_enabled ? "Photon Demo" : "Offline Demo"}
+            {demoMode}
           </span>
         </header>
         <div className="content">
           <div className="title-line">
-            <h1>{view === "Game Board" ? "Your Financial Adventure" : view}</h1>
+            {view !== "Saving Board" && <h1>{view}</h1>}
             <button className="chat-launch" onClick={openChat}>
               <MessageCircle size={17} />
               Message Recoup
@@ -390,7 +448,10 @@ export default function Page() {
               {error}
             </p>
           )}
-          {(view === "Game Board" || view === "Your Vault") && (
+          {view === "Saving Board" && <Board mission={data?.missions.find(item => item.mission_type === "cancel_subscription")}
+                data={data} disabled={busy || offline || !data} reduced={reduced} select={pickSpace}
+                start={() => mutate("messages", { content: "Save me money" })} />}
+          {(view === "Saving Board" || view === "Your Vault") && (
             <div className="summary">
               <Metric
                 title="Total Money Recovered"
@@ -413,19 +474,8 @@ export default function Page() {
               />
             </div>
           )}
-          {view === "Game Board" && (
-            <div className="columns">
-              <Board mission={data?.missions.find(item => item.mission_type === "cancel_subscription")}
-                data={data} disabled={busy || offline || !data} reduced={reduced} select={pickSpace}
-                start={() => mutate("messages", { content: "Save me money" })} />
-              <div className="board-sidebar">
-                <MerchantView frames={data?.cancellation_frames ?? []} active={mission?.status === "executing" ||
-                  data?.move_plan?.status === "executing" || data?.move_plan?.status === "enrolling"} />
-                {actions}
-              </div>
-            </div>
-          )}
-          {view === "Game Board" && data?.auto_scan && (
+          {view === "Saving Board" && actions}
+          {view === "Saving Board" && data?.auto_scan && (
             <section className="panel detail scan-overview">
               <div className="section-heading">
                 <h2>Auto Mode · {data.auto_scan.enabled ? "On" : "Off"}</h2>
@@ -437,7 +487,7 @@ export default function Page() {
                 <div><dt>Notte · Offer Lookup</dt><dd>{titleCase(data.auto_scan.notte)}</dd></div>
                 <div><dt>Chat · Last Reply</dt><dd>{data.last_chat_provider === "openai" ? "OpenAI" : data.last_chat_provider === "local" ? "Local Workflow" : "Awaiting First Reply"}</dd></div>
                 <div><dt>Photon · Notifications</dt><dd>{titleCase(data.auto_scan.photon)}</dd></div>
-                <div><dt>TraceRoot · Scan Trace</dt><dd>{/^[0-9a-f]{32}$/i.test(data.auto_scan.traceroot) ? data.auto_scan.traceroot : titleCase(data.auto_scan.traceroot)}</dd></div>
+                <div><dt>TraceRoot · Scan Trace</dt><dd>{/^[0-9a-f]{32}$/i.test(data.auto_scan.traceroot) ? "Scan Recorded" : titleCase(data.auto_scan.traceroot)}</dd></div>
               </dl>
             </section>
           )}
@@ -520,48 +570,16 @@ export default function Page() {
             </section>
           )}
           {view === "Settings" && (
-            <AutoMode gym={data?.missions.find(m => m.mission_type === "cancel_subscription")} subscriptions={data?.auto_scan.subscriptions ?? []} />
-          )}
-          {view === "Settings" && (
-            <section className="panel detail">
-              <h2>Demo Settings</h2>
-              <dl className="terms">
-                <div>
-                  <dt>Messaging</dt>
-                  <dd>{data?.photon_enabled ? "Photon And Web Chat" : "Local Web Chat"}</dd>
-                </div>
-                <div>
-                  <dt>Primary Email Provider</dt>
-                  <dd>Local Mail Simulator</dd>
-                </div>
-                <div>
-                  <dt>Financial Data</dt>
-                  <dd>Synthetic</dd>
-                </div>
-                <div>
-                  <dt>Merchant Environment</dt>
-                  <dd>Local Sandbox</dd>
-                </div>
-                <div>
-                  <dt>Merchant Actions</dt>
-                  <dd>Approval Required</dd>
-                </div>
-              </dl>
-              <label className="switch">
-                <input
-                  type="checkbox"
-                  checked={reduced}
-                  onChange={(e) => {
-                    setReduced(e.target.checked);
-                    localStorage.setItem(
-                      "recoup-motion",
-                      e.target.checked ? "reduce" : "allow",
-                    );
-                  }}
-                />
-                Reduce Motion
-              </label>
-            </section>
+            <SettingsPage
+              gym={data?.missions.find((m) => m.mission_type === "cancel_subscription")}
+              subscriptions={data?.auto_scan.subscriptions ?? []}
+              photonEnabled={data?.photon_enabled}
+              reduced={reduced}
+              onMotionChange={(checked) => {
+                setReduced(checked);
+                localStorage.setItem("recoup-motion", checked ? "reduce" : "allow");
+              }}
+            />
           )}
           <footer>
             <ShieldCheck size={15} />
@@ -569,8 +587,25 @@ export default function Page() {
           </footer>
         </div>
       </main>
+      <nav className="mobile-dock" aria-label="Main Navigation">
+        {mobileTabs.map(({ name, label, icon: Icon }) => (
+          <button key={name} aria-label={name} aria-current={view === name ? "page" : undefined}
+            onClick={() => navigate(name)}>
+            <Icon size={21} aria-hidden="true" />{label}
+          </button>
+        ))}
+        <button aria-label="Message Recoup" onClick={openChat}>
+          <MessageCircle size={21} aria-hidden="true" />Chat
+        </button>
+        <button aria-expanded={dialog === "More"} data-selected={moreLinks.some(item => item.name === view)}
+          onClick={() => setDialog("More")}>
+          <Ellipsis size={24} aria-hidden="true" />More
+        </button>
+      </nav>
       <dialog
+        className={dialog === "Message Recoup" ? "chat-dialog" : dialog === "More" ? "more-dialog" : undefined}
         ref={modal}
+        aria-labelledby="dialog-title"
         onClose={() => setDialog("")}
         onClick={(e) => {
           if (e.target === modal.current) setDialog("");
@@ -578,7 +613,12 @@ export default function Page() {
       >
         <div className="modal-inner">
           <div className="section-heading">
-            <h2>{dialog}</h2>
+            <h2 id="dialog-title" className={dialog === "Message Recoup" ? "chat-heading" : undefined}>
+              {dialog === "Message Recoup" && (
+                <img className="chat-avatar" src="/recoup-saver.png" alt="" width={36} height={36} />
+              )}
+              {dialog}
+            </h2>
             <button
               className="close"
               aria-label="Close"
@@ -589,7 +629,10 @@ export default function Page() {
           </div>
           {dialog === "Message Recoup" ? (
             <>
-              <div className="history" role="log">
+              <div className="history" ref={chatHistory} role="log" onScroll={(event) => {
+                const { scrollHeight, clientHeight, scrollTop } = event.currentTarget;
+                stickToLatest.current = scrollHeight - clientHeight - scrollTop < 24;
+              }}>
                 {messages.length ? (
                   messages.map((m) => (
                     <div
@@ -598,7 +641,12 @@ export default function Page() {
                       }
                       key={m.id}
                     >
-                      <b>{m.role === "user" ? "You" : "Recoup"}</b>
+                      <b className="message-author">
+                        {m.role === "assistant" && (
+                          <img className="chat-avatar" src="/recoup-saver.png" alt="" width={20} height={20} />
+                        )}
+                        {m.role === "user" ? "You" : "Recoup"}
+                      </b>
                       <p>{m.content}</p>
                     </div>
                   ))
@@ -622,25 +670,49 @@ export default function Page() {
                   {error}
                 </p>
               )}
-              {data?.savings_run && (
-                <button className="quiet" onClick={() => {
-                  setDialog("");
-                  setView("Game Board");
-                  requestAnimationFrame(() => {
-                      const panel = document.querySelector<HTMLDetailsElement>("#sponsor-details");
-                      if (panel) panel.open = true;
+              <div className="chat-tools">
+                {data?.savings_run && (
+                  <button className="quiet" onClick={() => {
+                    setDialog("");
+                    setView("Saving Board");
+                    requestAnimationFrame(() => {
                       document.getElementById("live-savings-run")?.focus();
                     });
-                }}>Follow Live Run</button>
+                  }}>Follow Live Run</button>
+                )}
+                {data && !data.photon_enabled && !confirmClearChat && (
+                  <button className="quiet clear-chat" ref={clearChatButton}
+                    disabled={!messages.length || busy || offline} onClick={() => setConfirmClearChat(true)}>
+                    <Trash2 size={15} aria-hidden="true" /> Clear Chat
+                  </button>
+                )}
+              </div>
+              {data && !data.photon_enabled && confirmClearChat && (
+                <div className="chat-confirm" role="group" aria-label="Confirm Clearing Local Chat">
+                  <p>Start a fresh conversation in local chat. Mission records stay available.</p>
+                  <div className="action-row">
+                    <button className="quiet" ref={keepChatButton} disabled={busy} onClick={() => {
+                      setConfirmClearChat(false);
+                      requestAnimationFrame(() => clearChatButton.current?.focus());
+                    }}>Keep Chat</button>
+                    <button className="primary" disabled={busy || offline}
+                      onClick={() => void mutate("messages", {}, "DELETE")}>
+                      Clear Local Chat
+                    </button>
+                  </div>
+                </div>
               )}
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  if (input.trim())
+                  if (!confirmClearChat && input.trim()) {
+                    stickToLatest.current = true;
                     void mutate("messages", { content: input.trim() });
+                  }
                 }}
               >
                 <input
+                  ref={chatInput}
                   autoComplete="off"
                   aria-label="Message"
                   placeholder="Message Recoup…"
@@ -651,12 +723,22 @@ export default function Page() {
                 <button
                   className="primary"
                   aria-label="Send Message"
-                  disabled={busy || !input.trim()}
+                  disabled={busy || confirmClearChat || !input.trim()}
                 >
                   <Send size={18} />
                 </button>
               </form>
             </>
+          ) : dialog === "More" ? (
+            <nav className="more-navigation" aria-label="More Navigation">
+              {moreLinks.map(({ name, icon: Icon }) => (
+                <button key={name} aria-current={view === name ? "page" : undefined} onClick={() => navigate(name)}>
+                  <Icon size={21} aria-hidden="true" />
+                  {name}
+                  <ChevronRight size={17} aria-hidden="true" />
+                </button>
+              ))}
+            </nav>
           ) : dialog === "Mission Evidence" ? (
             <div className="evidence">
               {evidenceError ? (
@@ -672,7 +754,7 @@ export default function Page() {
                         ? e.observed_state
                         : JSON.stringify(e.observed_state)}
                     </p>
-                    {e.confirmation_reference && (
+                    {e.confirmation_reference && !/^quote_[0-9a-f]{32}$/i.test(e.confirmation_reference) && (
                       <small>{e.confirmation_reference}</small>
                     )}
                   </article>

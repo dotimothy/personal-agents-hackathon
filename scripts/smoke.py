@@ -11,6 +11,7 @@ import sys
 from tempfile import TemporaryDirectory
 import time
 from urllib.parse import urlsplit
+from unittest.mock import patch
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -30,6 +31,13 @@ def get(url):
         return json.load(response)
 
 
+def navigate(page, view):
+    tab = page.get_by_role("navigation").get_by_role("button", name=view, exact=True)
+    if not tab.count():
+        page.get_by_role("button", name="More", exact=True).click()
+    tab.click()
+
+
 def check_design_labels(page):
     """Check displayed interface copy with the bundled synthetic records."""
     selectors = "h1,h2,h3,h4,button,nav a,label,th,dt,.status,.mode,.agent-state,[aria-label]"
@@ -46,13 +54,113 @@ def check_design_labels(page):
             assert word == "smol" or any(char.isupper() for char in word), f"Expected title case in interface label {text.strip()!r}"
 
 
+def navigate_view(page, view):
+    nav = page.get_by_role("navigation", name="Main Navigation", exact=True)
+    destination = nav.get_by_role("button", name=view, exact=True)
+    if not destination.is_visible():
+        nav.get_by_role("button", name="More", exact=True).click()
+        destination = page.get_by_role("navigation", name="More Navigation").get_by_role("button", name=view, exact=True)
+    destination.click()
+
+
+def check_mobile_layout(page):
+    nav = page.get_by_role("navigation", name="Main Navigation", exact=True)
+    expect(page.locator(".rail-toggle")).to_be_hidden()
+    expect(nav.get_by_role("button", name="Saving Board")).to_have_attribute("aria-current", "page")
+    assert nav.get_by_role("button", name="Message Recoup").bounding_box()["height"] >= 44
+    board = page.get_by_role("region", name="Saving Board", exact=True)
+    assert board.get_by_role("button", name="Save Me Money", exact=True).bounding_box()["height"] >= 44
+    assert board.locator(".meadow").bounding_box()["width"] == board.locator(".board").bounding_box()["width"] - 2
+    navigate_view(page, "Settings")
+    expect(page.get_by_role("heading", level=1)).to_have_text("Settings")
+    navigate_view(page, "Saving Board")
+    expect(page.get_by_role("heading", level=1)).to_have_text("Saving Board")
+
+
+def check_collapsible_sidebar(page):
+    rail = page.locator(".rail")
+    main = page.get_by_role("main")
+    initial_width = main.bounding_box()["width"]
+    collapse = rail.get_by_role("button", name="Collapse Sidebar", exact=True)
+    expand = rail.get_by_role("button", name="Expand Sidebar", exact=True)
+    expect(collapse).to_have_attribute("aria-expanded", "true")
+    collapse.press("Space")
+    expect(expand).to_have_attribute("aria-expanded", "false")
+    assert main.bounding_box()["width"] > initial_width
+    navigate_view(page, "Transactions")
+    expect(page.get_by_role("heading", level=1)).to_have_text("Transactions")
+    page.reload()
+    expect(expand).to_be_visible()
+    expand.click()
+    expect(collapse).to_be_visible()
+    assert main.bounding_box()["width"] == initial_width
+
+
+def exercise_live_trail(page, db_path):
+    sys.path.insert(0, str(ROOT))
+    from backend import savings_activity, store
+
+    board = page.get_by_role("region", name="Saving Board", exact=True)
+    with patch.dict(os.environ, {"RECOUP_DB_PATH": db_path}):
+        with store.database(write=True) as db:
+            run_id = savings_activity.start(db, "web", False)
+            savings_activity.step(db, run_id, "smol Machines", "running", "Checking the synthetic ledger.")
+        expect(board.locator(".board-flow")).to_contain_text("Checking Transactions")
+        expect(board.get_by_role("button", name="Bills", exact=True)).to_have_attribute("aria-current", "location")
+        with store.database(write=True) as db:
+            savings_activity.step(db, run_id, "smol Machines", "local", "Checked the synthetic ledger.")
+            savings_activity.step(db, run_id, "Notte", "retry", "Waiting for another offer lookup.")
+        expect(board.locator(".board-flow")).to_contain_text("Awaiting Retry")
+        expect(board.get_by_role("button", name="Utility Center", exact=True)).to_have_attribute("aria-current", "location")
+
+
+def exercise_clear_chat(page, base):
+    page.get_by_role("button", name="Message Recoup", exact=True).click()
+    chat = page.get_by_role("dialog")
+    clear = chat.get_by_role("button", name="Clear Chat", exact=True)
+    clear.click()
+    chat.get_by_role("button", name="Keep Chat").click()
+    expect(chat.get_by_role("log")).to_contain_text("Save me money")
+    clear.click()
+    chat.get_by_role("button", name="Clear Local Chat").click()
+    expect(chat.get_by_role("log")).to_contain_text("Ask Recoup to find a gym membership")
+    expect(chat.get_by_role("log")).not_to_contain_text("Save me money")
+    assert get(base + "/api/messages") == []
+    page.reload()
+    page.get_by_role("button", name="Message Recoup", exact=True).click()
+    expect(chat.get_by_role("button", name="Follow Live Run")).to_be_visible()
+    expect(clear).to_be_disabled()
+    chat.get_by_role("textbox", name="Message", exact=True).fill("Hello")
+    chat.get_by_role("button", name="Send Message").click()
+    expect(chat.get_by_role("log")).to_contain_text("Hi! What would you like me to look into?")
+    chat.get_by_role("button", name="Close", exact=True).click()
+
+
 def exercise_auto(page, base):
-    page.get_by_role("button", name="Settings", exact=True).click()
-    scan = page.get_by_role("checkbox", name="Enable Automatic Scans")
-    cancel = page.get_by_role("checkbox", name="Allow Fee-Free Gym Cancellation")
+    navigate_view(page, "Settings")
+    scan = page.get_by_role("switch", name="Automatic Scans")
+    cancel = page.get_by_role("switch", name="Fee-Free Gym Cancellation")
+    motion = page.get_by_role("switch", name="Reduce Motion")
     save = page.get_by_role("button", name="Save Permissions", exact=True)
+    expect(page.get_by_role("region", name="Appearance")).to_be_visible()
+    expect(page.get_by_role("region", name="Demo Environment")).to_be_visible()
+    motion.focus()
+    initial_motion = motion.is_checked()
+    motion.press("Space")
+    if initial_motion:
+        expect(motion).not_to_be_checked()
+    else:
+        expect(motion).to_be_checked()
+    page.reload()
+    navigate_view(page, "Settings")
+    if initial_motion:
+        expect(motion).not_to_be_checked()
+    else:
+        expect(motion).to_be_checked()
     expect(scan).not_to_be_checked()
+    expect(cancel).to_be_disabled()
     scan.check()
+    assert not get(base + "/api/auto-mode")["enabled"]
     save.click()
     expect(page.get_by_test_id("plan-deals")).to_contain_text("$240", timeout=20000)
     assert get(base + "/api/dashboard")["estimated_annual_savings_cents"] == 0
@@ -74,10 +182,11 @@ def exercise_auto(page, base):
     assert gym["attempt_count"] == 1
     assert dashboard["estimated_annual_savings_cents"] == 60000
     assert dashboard["verified_recovery_cents"] == 0
-    page.get_by_role("button", name="Disable Auto Mode", exact=True).click()
+    scan.click()
     expect(scan).not_to_be_checked()
     assert not get(base + "/api/auto-mode")["enabled"]
-    page.get_by_role("button", name="Game Board", exact=True).click()
+    assert not get(base + "/api/auto-mode")["allow_gym_cancel"]
+    navigate_view(page, "Saving Board")
     overview = page.locator(".scan-overview")
     expect(overview).to_contain_text("Local Offer Catalog")
     expect(overview).to_contain_text("Dashboard Chat")
@@ -103,6 +212,13 @@ def run(data, false_success, automatic=False):
                 with playwright.chromium.launch() as browser:
                     viewport = {"width": 390, "height": 844} if false_success else {"width": 1366, "height": 900}
                     page = browser.new_page(reduced_motion="reduce", viewport=viewport)
+                    if false_success:
+                        page.add_init_script("""{
+                            const getContext = HTMLCanvasElement.prototype.getContext;
+                            HTMLCanvasElement.prototype.getContext = function(type, ...options) {
+                                return type === 'webgl2' ? null : getContext.call(this, type, ...options);
+                            };
+                        }""")
                     external = []
 
                     def local_only(route):
@@ -113,12 +229,38 @@ def run(data, false_success, automatic=False):
                             route.abort()
 
                     page.route("**/*", local_only)
+                    animated_splash = not false_success and not automatic
+                    if animated_splash:
+                        page.emulate_media(reduced_motion="no-preference")
                     page.goto(base, wait_until="domcontentloaded")
+                    splash = page.get_by_role("dialog", name="Welcome To Recoup")
+                    expect(splash).to_be_visible()
+                    expect(splash.locator(".splash-coin").first).to_have_css(
+                        "animation-name", "splash-coin-drop" if animated_splash else "none"
+                    )
+                    splash.get_by_role("button", name="Enter Saving Board").click()
+                    page.emulate_media(reduced_motion="reduce")
+                    map_view = page.get_by_role("region", name="Saving Board", exact=True)
+                    expect(map_view.locator(".map-place")).to_have_count(12)
+                    expect(map_view.locator(".map-stop")).to_have_count(5)
+                    map_view.get_by_role("button", name="Full Screen", exact=True).click()
+                    expect(map_view).to_have_attribute("data-expanded", "true")
+                    map_view.get_by_role("button", name="Exit Full Screen").click()
+                    expect(map_view).to_have_attribute("data-expanded", "false")
                     approve = page.get_by_role("button", name="Approve Cancellation", exact=True)
                     expect(approve).to_be_enabled(timeout=30000)
                     check_design_labels(page)
+                    if not false_success and not automatic:
+                        check_collapsible_sidebar(page)
+                        exercise_live_trail(page, env["RECOUP_DB_PATH"])
+                    if false_success:
+                        expect(page.locator(".meadow .explorer")).to_be_visible()
+                        check_mobile_layout(page)
                     page.get_by_role("button", name="Message Recoup", exact=True).click()
                     chat = page.get_by_role("dialog")
+                    if false_success:
+                        assert chat.bounding_box()["width"] == viewport["width"]
+                        assert chat.get_by_role("textbox", name="Message", exact=True).bounding_box()["height"] >= 44
                     for question, answer in [("What are my transactions?", "Demo Internet · $89.99"),
                                              ("Save me money", "$240.00 a year")]:
                         chat.get_by_role("textbox", name="Message", exact=True).fill(question)
@@ -127,9 +269,14 @@ def run(data, false_success, automatic=False):
                     chat.get_by_role("button", name="Follow Live Run").click()
                     activity = page.get_by_role("region", name="Live Savings Run")
                     expect(activity).to_contain_text("$240.00")
-                    activity.get_by_role("button", name=re.compile("smol Machines")).click()
+                    page.locator(".meadow").get_by_role("button", name=re.compile("smol Machines")).click()
                     expect(activity.locator(".run-evidence")).to_contain_text("recurring payments")
-                    activity.get_by_role("button", name=re.compile("Photon")).click()
+                    expect(activity.locator(".run-next-check")).to_contain_text("compare the recurring-payment list")
+                    page.locator(".meadow").get_by_role("button", name=re.compile("Notte")).click()
+                    expect(activity.locator(".run-evidence")).to_contain_text("including taxes and fees")
+                    expect(activity.locator(".run-next-check")).to_contain_text("published offer")
+                    expect(activity.locator(".run-metrics")).to_contain_text("Run Time")
+                    page.locator(".meadow").get_by_role("button", name=re.compile("Photon")).click()
                     expect(activity.locator(".run-evidence")).to_contain_text("dashboard chat")
                     assert page.locator(".brand img").evaluate("img => img.complete && img.naturalWidth > 0")
                     assert page.evaluate("""async () => {
@@ -137,13 +284,13 @@ def run(data, false_success, automatic=False):
                         return getComputedStyle(document.querySelector('h1')).fontFamily.includes('Roboto Variable')
                             && [...document.fonts].some(f => f.family.includes('Roboto Variable') && f.status === 'loaded');
                     }""")
-                    board = page.get_by_role("region", name="Game Board", exact=True)
+                    board = page.get_by_role("region", name="Saving Board", exact=True)
                     expect(board.locator("canvas")).to_have_count(1)
                     expect(page.locator("canvas")).to_have_count(1)
                     expect(board.locator(".board-flow")).to_contain_text("Savings Found")
-                    page.get_by_role("button", name="Transactions", exact=True).click()
+                    navigate_view(page, "Transactions")
                     expect(page.get_by_role("link", name="Xfinity").first).to_have_attribute("href", "https://www.xfinity.com/")
-                    page.get_by_role("button", name="Game Board", exact=True).click()
+                    navigate_view(page, "Saving Board")
                     before = get(base + "/api/dashboard")
                     assert before["estimated_annual_savings_cents"] == before["verified_recovery_cents"] == 0
                     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -156,6 +303,7 @@ def run(data, false_success, automatic=False):
                         page.get_by_role("dialog").get_by_role("button", name="Approve Cancellation").click()
                         page.get_by_role("button", name="Close", exact=True).click()
                     else:
+                        exercise_clear_chat(page, base)
                         approve.click()
                     end = time.monotonic() + 35
                     while True:
@@ -168,6 +316,13 @@ def run(data, false_success, automatic=False):
                         time.sleep(0.25)
                     annual = 0 if false_success else 60000
                     expect(page.get_by_test_id("annual-savings")).to_have_text(f"${annual / 100:,.2f}", timeout=10000)
+                    location = "Gym" if false_success else "Your Vault"
+                    expect(page.get_by_role("region", name="Saving Board").get_by_role("button", name=location, exact=True)).to_have_attribute("aria-current", "location")
+                    inventory = page.get_by_role("region", name="Explorer Inventory")
+                    expect(inventory).to_contain_text("Demo Fitness")
+                    expect(inventory).to_contain_text("In Hand" if false_success else "In Sash")
+                    expect(map_view.get_by_role("button", name="Gym", exact=True)).to_have_attribute(
+                        "data-piece", "carrying" if false_success else "pocketed")
                     viewer = page.get_by_role("region", name="Merchant Browser")
                     expect(viewer).to_contain_text("Session ended")
                     viewer.get_by_role("button", name="Cancellation Review").click()
@@ -195,7 +350,7 @@ def run(data, false_success, automatic=False):
                         page.get_by_role("button", name="Send Message").click()
                         expect(page.get_by_role("log")).to_contain_text("$52.46")
                         page.get_by_role("button", name="Close", exact=True).click()
-                        page.get_by_role("button", name="My Cards", exact=True).click()
+                        navigate_view(page, "My Cards")
                         page.get_by_label("Purchase Amount (USD)", exact=True).fill("1499")
                         page.get_by_role("combobox", name="Purchase Category").select_option("electronics")
                         page.get_by_role("button", name="Compare Cards", exact=True).click()
@@ -211,7 +366,7 @@ def run(data, false_success, automatic=False):
                         print("PASS  My Cards and chat compared the same wallet. Estimated $74.95, additional $52.46, earned $0.")
                     if false_success:
                         page.get_by_role("button", name="Close", exact=True).click()
-                        page.get_by_role("button", name="My Cards", exact=True).click()
+                        navigate_view(page, "My Cards")
                     page.get_by_label("Purchase Amount (USD)", exact=True).fill("100")
                     page.get_by_role("combobox", name="Purchase Category").select_option("groceries")
                     page.get_by_role("button", name="Compare Cards", exact=True).click()
@@ -222,7 +377,7 @@ def run(data, false_success, automatic=False):
                     expect(ranking.get_by_text("5% on $100.00 in groceries.")).to_be_visible()
                     expect(page.get_by_label("Cash Back Rates For Card B")).to_contain_text("Groceries")
                     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-                    page.get_by_role("button", name="Inbox", exact=True).click()
+                    navigate_view(page, "Inbox")
                     approve_mail = page.get_by_role("button", name="Approve And Send Request", exact=True)
                     expect(approve_mail).to_be_enabled()
                     assert len(get(base + "/api/mail")["messages"]) == 1
@@ -235,13 +390,13 @@ def run(data, false_success, automatic=False):
                     assert get(base + "/api/dashboard")["verified_recovery_cents"] == 0
                     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
                     print("PASS  Local inbox retained receipt, approved request and merchant reply. Recovered cash $0.")
-                    page.get_by_role("button", name="Transactions", exact=True).click()
+                    navigate_view(page, "Transactions")
                     table = page.get_by_role("table")
                     expect(table.get_by_role("row").filter(has_text="Demo Internet")).to_have_count(3)
                     expect(table.get_by_role("row").filter(has_text="Demo Electronics")).to_contain_text("$1,499.00")
                     check_design_labels(page)
                     for view in ("Agent Missions", "Your Vault"):
-                        page.get_by_role("navigation").get_by_role("button", name=view, exact=True).click()
+                        navigate_view(page, view)
                         expect(page.get_by_role("heading", level=1)).to_have_text(view)
                         check_design_labels(page)
                     assert not external, f"Dashboard requested external URLs: {external}"

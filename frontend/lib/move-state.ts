@@ -1,4 +1,7 @@
 export interface MovePlan {
+  plan_number?: number | null;
+  channel?: "photon" | "web";
+  timeline?: {status: keyof typeof moveStages; updated_at: string}[];
   city: string | null; date: string; updated_at: string; checked: number; executor: string | null;
   status: keyof typeof moveStages;
   services: { merchant: string; account: string; kind: "internet" | "electricity" | "portable" | "review";

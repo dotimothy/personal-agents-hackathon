@@ -117,3 +117,32 @@ def test_rejection_and_chat(state):
     assert client.get("/messages").json()[-1]["id"] == sent["id"]
     engine.tick(gym)
     assert gym.writes == 0
+
+
+def test_clear_local_chat_keeps_missions_and_allows_new_messages(state, monkeypatch):
+    monkeypatch.setenv("RECOUP_PHOTON_ENABLED", "0")
+    monkeypatch.setenv("RECOUP_PROVIDERS", "0")
+    monkeypatch.setenv("RECOUP_OPENAI_ENABLED", "0")
+    gym, client = state
+    engine.tick(gym)
+    client.post("/messages", json={"content": "Save me money"}, headers=CLIENT)
+    before = client.get("/dashboard").json()
+    assert before["savings_run"]["savings_cents"] == 24000
+    assert client.get("/messages").json()
+    assert client.delete("/messages").status_code == 403
+
+    assert client.delete("/messages", headers=CLIENT).status_code == 204
+    assert client.delete("/messages", headers=CLIENT).status_code == 204
+    store.initialize()
+    assert client.get("/messages").json() == []
+    after = client.get("/dashboard").json()
+    assert after["missions"] == before["missions"]
+    assert after["savings_run"] == before["savings_run"]
+    assert after["last_chat_provider"] is None
+    assert sum(event["type"] == "message.history_cleared" for event in read_events(0)) == 1
+
+    client.post("/messages", json={"content": "Hello"}, headers=CLIENT)
+    assert [item["role"] for item in client.get("/messages").json()] == ["user", "assistant"]
+    monkeypatch.setenv("RECOUP_PHOTON_ENABLED", "1")
+    assert client.delete("/messages", headers=CLIENT).status_code == 409
+    assert len(client.get("/messages").json()) > 2

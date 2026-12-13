@@ -12,7 +12,7 @@ class Conflict(Exception):
     pass
 
 
-def decide(db, revision, approve, *, standing=False):
+def decide(db, revision, approve, *, standing=False, demo=False):
     row = store.current(db)
     if row["revision"] != revision or row["status"] != "awaiting_approval":
         raise Conflict("The mission has changed. Review the current terms.")
@@ -25,7 +25,10 @@ def decide(db, revision, approve, *, standing=False):
         ).lastrowid
         db.execute("UPDATE mission SET approval_id=? WHERE id=?", (approval, store.MISSION))
         store.transition(db, "queued", "mission.approved")
-        if standing:
+        if demo:
+            store.event(db, "demo.approved", {"action": "gym_cancel", "revision": revision})
+            store.message(db, "assistant", "Demo auto-approval covered the gym cancellation. I’ll recheck the merchant terms before submitting.")
+        elif standing:
             store.message(db, "assistant", "Your standing permission covers the unused Demo Fitness membership. I’ll confirm its terms before submitting.")
         else:
             store.message(db, "assistant", "You approved the Demo Fitness cancellation. I’ll check the terms again before submitting it.")
@@ -67,6 +70,8 @@ def research(adapter):
             return
         db.execute("UPDATE mission SET terms=?,approval_id=NULL WHERE id=?", (json.dumps(terms(member)), store.MISSION))
         store.transition(db, "awaiting_approval", "mission.awaiting_approval")
+        if store.demo_auto_approve(db):
+            return
         store.message(db, "assistant", f"Demo Fitness lists a ${member.monthly_price_cents/100:.2f} monthly membership. "
                       f"Cancellation takes effect {member.effective_date} with a $0 fee. Review the mission to approve or decline.")
 
@@ -137,8 +142,11 @@ def tick(adapter):
             "executing": (verify, "completed"),
             "verifying": (verify, "completed"),
         }
-        with store.database() as db:
+        with store.database(write=True) as db:
             row = store.current(db)
+            if row["status"] == "awaiting_approval" and store.demo_auto_approve(db):
+                decide(db, row["revision"], True, demo=True)
+                return
         if row["status"] not in actions:
             return
         action, expected = actions[row["status"]]

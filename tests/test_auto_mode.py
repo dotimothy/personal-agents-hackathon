@@ -241,6 +241,12 @@ def test_one_time_provider_check_records_results_without_enabling_auto(gym, monk
         assert run["channel"] == "web" and run["finished_at"] and run["savings_cents"] == 24000
         assert states(db) == {"OpenAI": "local", "Photon": "skipped", "Notte": "used",
                               "smol Machines": "used", "TraceRoot": "local"}
+        details = {item["sponsor"]: item["detail"] for item in run["steps"]}
+        assert "ledger entries" in details["smol Machines"]
+        assert "27–32 days apart" in details["smol Machines"]
+        assert "Demo Internet ($89.99/month)" in details["smol Machines"]
+        assert "$69.99/month, including taxes and fees" in details["Notte"]
+        assert "$0.00 in switching costs" in details["Notte"]
         assert db.execute("SELECT count(*) FROM savings_runs").fetchone()[0] == 1
         result = auto_mode.overview(db)
         assert result["smol"] == "Recurring Payments Checked In smol"

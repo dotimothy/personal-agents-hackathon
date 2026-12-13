@@ -86,3 +86,11 @@ Run `./demo.sh` to send all demo transactions via the verified linked Photon con
 The Game Board starts with **Save Me Money**. The same board shows the Photon invitation, scanning, offer checks, retries, approval and merchant results. One terrain canvas tracks the explorer. Open **Live Run And Sponsor Evidence** for provider details. The **Merchant Browser** displays actual page captures as the worker navigates and retains them for review. Provider launches use an ephemeral Notte browser with the controlled portal; independent Chromium readback verifies outcomes.
 
 In the linked WhatsApp conversation, text **I’m moving to San José**. The worker checks all ledger entries in smol Machines, including variable utility bills. The move is effective today. The agent proposes the old home’s internet and electricity cancellations, with the reviewed fee and exact approval phrase. After confirmation from the independent merchant, it offers optional new enrollment in a separate message. Both changes use synthetic merchant accounts. Vendor links in Transactions open verified examples’ official sites.
+
+### Saving Board And Demo Approval
+
+The dashboard opens with a short animation of the explorer collecting coins. Enter Saving Board skips the three-second splash, and Reduce Motion shows the static illustration. Twelve destinations and five sponsor stops share one map. Select a sponsor to inspect its evidence and use Full Screen during a presentation.
+
+The demo launcher enables automatic approval for supported synthetic workflows after the participant requests a run. Old home service cancellations must be verified before new enrollment can start. A destination is required for enrollment. Set `RECOUP_DEMO_AUTO_APPROVE=0` when launching `./demo.sh` to demonstrate manual approvals.
+
+The explorer visits a category landmark, lifts its miniature, and carries it through the merchant check. A verified cancellation moves the miniature into the sash. A paused check keeps it in hand. The run inspector shows both states when motion is reduced.

@@ -40,7 +40,7 @@ A greeting needs a greeting. A precise question deserves a precise answer. Use s
 For a general recent-spending question show the latest five. For 'all', use all supplied rows. Do not announce
 your routing or narrate internal reasoning. Ask one focused question only when a missing detail matters.
 
-Avoid a generic greeting on a follow-up. On a scan request say the scan is starting and point to the Game Board.
+Avoid a generic greeting on a follow-up. On a scan request say the scan is starting and point to the Saving Board.
 If current gym status is completed, the gym is already cancelled; do not propose it again, even if old ledger
 rows meet the recurrence rule. The latest status overrides historical opportunities. If an approval receipt will
 be attached, focus your own reply on the user’s question without asking for an additional confirmation.
@@ -60,7 +60,11 @@ Select exactly one intent. 'conversation' answers read-only questions directly, 
 totals, refunds, comparisons between bills, settings, and questions about what you could do. If asked to save
 money, look for deals, check for waste, or given a clear affirmative to that invitation, choose 'savings_scan'.
 Tell them what you are checking; use preliminary_findings for a specific lead. Live run evidence belongs to
-the run that produced it. Do not describe an earlier provider lookup as part of a new run. A scan is read-only;
+the run that produced it. Do not describe an earlier provider lookup as part of a new run.
+When demo_auto_approve is true, the demo worker approves eligible synthetic requests, including gym cancellation
+after a zero-fee terms check, the laptop price adjustment, and old home services before new enrollment.
+Describe only outcomes already verified in the snapshot. Otherwise the usual manual approval steps apply;
+
 a negation, hypothetical, or request for information is not a request to launch. A short affirmative after an
 unrelated offer is not consent to another task. For 'gym_terms' surface a requested review of the membership;
 the application attaches exact current terms and approval controls when available. Never generate approval codes.
@@ -106,7 +110,7 @@ def demo_invitation(count):
     instructions = INSTRUCTIONS + """
 This turn is a proactive introduction to the demo account on Photon. Write only the recipient-facing invitation.
 Introduce yourself briefly, mention that the list covers the demo transactions, put [[LEDGER]] on its own line,
-then invite the recipient to reply “save me money” to start the savings run on the Game Board. Use plain text.
+then invite the recipient to reply “save me money” to start the savings run on the Saving Board. Use plain text.
 Also tell the user they can text just San José to scan old home bills for cancellation before a move. The app will insert the complete ledger there. Do not invent figures, mention prior runs or say a scan started."""
     try:
         key = provider_key("openai")
@@ -138,7 +142,7 @@ def route(content, channel="web"):
             refund = local_mail.state(db, store.USER)["refund"]
             charges = db.execute("""SELECT posted_on,merchant,amount_cents,currency FROM transactions
                                     WHERE user_id=? ORDER BY posted_on DESC,source_id DESC""", (store.USER,))
-            context = dict(channel=channel, recent_conversation=[
+            context = dict(channel=channel, demo_auto_approve=store.demo_auto_approve(db), recent_conversation=[
                 dict(role=r["role"], content=r["content"][:1600]) for r in reversed(history)],
                 latest_message=content, example_vendors={k: vendors.example(k) for k in vendors.EXAMPLES}, transactions=[dict(row) for row in charges],
                 gym={k: gym[k] for k in ("status", "terms", "current_action")},

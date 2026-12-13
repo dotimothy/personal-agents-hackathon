@@ -13,15 +13,16 @@ async function proxy(req: NextRequest, { params }: Context) {
     return new Response(null, { status: 403 });
   const route = (await params).path.join("/");
   const writing = req.method !== "GET";
-  const cardChange = req.method === "PATCH" || req.method === "DELETE";
   const allowed =
     req.method === "PUT"
       ? /^auto-mode$/
-      : cardChange
-        ? /^cards\/[A-Za-z0-9_-]+$/
-        : writing
-          ? writePaths
-          : readPaths;
+      : req.method === "DELETE"
+        ? /^(?:messages|cards\/[A-Za-z0-9_-]+)$/
+        : req.method === "PATCH"
+          ? /^cards\/[A-Za-z0-9_-]+$/
+          : writing
+            ? writePaths
+            : readPaths;
   if (!allowed.test(route)) return new Response(null, { status: 404 });
   const headers = new Headers();
   if (writing) {

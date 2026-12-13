@@ -43,6 +43,7 @@ export interface SavingsRun {
   finished_at: string | null;
   savings_cents: number | null;
   steps: SavingsStep[];
+  timeline?: Omit<SavingsStep, "detail">[];
 }
 export type DemoInvitation = "pending" | "sending" | "accepted" | "paused";
 export interface BrowserFrame { id: number; provider: string; stage: string; created_at: string }
@@ -53,6 +54,7 @@ export interface Transaction {
 export interface Dashboard {
   move_plan: import("./move-state").MovePlan | null;
   cancellation_frames: BrowserFrame[];
+  demo_auto_approve?: boolean;
   demo_invitation: DemoInvitation | null;
   savings_run: SavingsRun | null;
   last_chat_provider?: "openai" | "local" | null;
@@ -101,6 +103,7 @@ export async function request<T>(
         : "Could not reach Recoup. Check your connection and try again.",
     );
   }
+  if (response.status === 204) return undefined as T;
   return response.json();
 }
 export const money = (cents: number) =>

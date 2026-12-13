@@ -84,11 +84,14 @@ class ScanOverview(BaseModel):
     latest_notice: str | None
 
 
-class SavingsStep(BaseModel):
+class SavingsEvent(BaseModel):
     sponsor: Literal["Photon", "OpenAI", "smol Machines", "Notte", "TraceRoot"]
     status: Literal["used", "local", "running", "skipped", "retry"]
-    detail: str
     updated_at: str
+
+
+class SavingsStep(SavingsEvent):
+    detail: str
 
 
 class SavingsRun(BaseModel):
@@ -98,6 +101,7 @@ class SavingsRun(BaseModel):
     finished_at: str | None
     savings_cents: int | None
     steps: list[SavingsStep]
+    timeline: list[SavingsEvent] = Field(default_factory=list)
 
 
 class VendorReference(BaseModel):
@@ -133,11 +137,22 @@ class MoveService(BaseModel):
     last_posted_on: str
 
 
+MoveStatus = Literal["scanning","needs_city","review","queued","executing","completed","paused","declined","no_services","old_cancelled","enrolling","enrollment_queued"]
+
+
+class MoveEvent(BaseModel):
+    updated_at: str
+    status: MoveStatus
+
+
 class MovePlan(BaseModel):
+    plan_number: int | None = None
+    timeline: list[MoveEvent] = Field(default_factory=list)
+    channel: Literal["web", "photon"] = "web"
     updated_at: str
     city: str | None
     date: str
-    status: Literal["scanning","needs_city","review","queued","executing","completed","paused","declined","no_services","old_cancelled","enrolling","enrollment_queued"]
+    status: MoveStatus
     checked: int
     executor: str | None
     services: list[MoveService]
@@ -146,6 +161,7 @@ class MovePlan(BaseModel):
 class Dashboard(BaseModel):
     move_plan: MovePlan | None = None
     cancellation_frames: list[BrowserFrame] = Field(default_factory=list)
+    demo_auto_approve: bool = False
     demo_invitation: Literal["pending", "sending", "accepted", "paused"] | None = None
     savings_run: SavingsRun | None = None
     last_chat_provider: str | None = None

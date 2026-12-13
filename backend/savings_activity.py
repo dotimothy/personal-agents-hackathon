@@ -35,12 +35,13 @@ def start(db, channel, model_used):
     return run_id
 
 
-def analysis(db, run_id, subscriptions, executor):
+def analysis(db, run_id, subscriptions, executor, *, entries_checked):
     used = executor == "Recurring Payments Checked In smol"
-    merchants = ", ".join(s["merchant"] for s in subscriptions)
-    detail = f"Found {len(subscriptions)} recurring payments" + (f": {merchants}." if merchants else ".")
-    step(db, run_id, "smol Machines", "used" if used else "local",
-         ("An ephemeral Linux machine checked the ledger. " if used else executor + ". ") + detail)
+    method = "An isolated smol machine checked the ledger." if used else executor + "."
+    bills = ", ".join(f"{item['merchant']} (${item['monthly_cents']/100:.2f}/month)" for item in subscriptions)
+    detail = (f"Checked {entries_checked} ledger entries for three equal charges, 27–32 days apart. "
+              f"Found {len(subscriptions)} recurring payments" + (f": {bills}." if bills else "."))
+    step(db, run_id, "smol Machines", "used" if used else "local", f"{method} {detail}")
 
 
 def finish(db, run_id, deals, notte, trace_id):
@@ -51,7 +52,9 @@ def finish(db, run_id, deals, notte, trace_id):
     if deals:
         deal = deals[0]
         detail += (f" {deal['merchant']} bills ${deal['current_monthly_cents']/100:.2f}/month. "
-                   f"The comparable offer is ${deal['offer_monthly_cents']/100:.2f}/month.")
+                   f"The comparable offer costs ${deal['offer_monthly_cents']/100:.2f}/month, including taxes and fees. "
+                   "Both plans match on service, speed, unlimited data and month-to-month terms. "
+                   f"The first-year estimate includes ${deal['one_time_cost_cents']/100:.2f} in switching costs.")
     else:
         detail += " No comparable lower-priced plan qualified."
     step(db, run_id, "Notte", "used" if used else "local", detail)
@@ -67,7 +70,16 @@ def latest(db):
     if not run:
         return None
     rows = db.execute("SELECT sponsor,status,detail,updated_at FROM savings_steps WHERE run_id=?", (run["id"],))
-    return dict(run, steps=[dict(row) for row in rows])
+    steps = [dict(row) for row in rows]
+    for item in steps:
+        if item["sponsor"] == "TraceRoot" and item["status"] in ("running", "used"):
+            item["detail"] = ("Recording the savings scan." if item["status"] == "running"
+                              else "Recorded the savings scan.")
+    timeline = db.execute("""SELECT json_extract(payload,'$.sponsor') AS sponsor,
+        json_extract(payload,'$.status') AS status, timestamp AS updated_at FROM events
+        WHERE user_id=? AND type='savings.progress' AND json_extract(payload,'$.run_id')=?
+        ORDER BY event_id""", (store.USER, run["id"]))
+    return dict(run, steps=steps, timeline=[dict(event) for event in timeline])
 
 
 def pending_invitation(db):

@@ -11,9 +11,9 @@ import time
 from pathlib import Path
 from uuid import uuid4
 
-from backend import card_chat, discovery, store
+from backend import auto_mode, card_chat, discovery, savings_activity, store
 from backend.integrations import openai_chat, photon_config, photon_gateway, photon_protocol
-from scripts.serve import LOCAL_HTTP, ROOT, stop, wait_ready
+from scripts.serve import LOCAL_HTTP, ROOT, fresh_demo_environment, stop, wait_ready
 
 
 def photon_read(config, resource):
@@ -54,14 +54,19 @@ def transaction_message(rows, invitation=None):
         lines.append(f"{row['posted_on']} · {row['merchant']} · {value}")
     if invitation:
         return invitation.replace("[[LEDGER]]", "\n".join(lines) or "No transactions recorded.")
-    return "\n".join([heading, *lines, "", "Reply “save me money” and I’ll start checking your bills. You can follow the run on the Game Board. Moving today? Reply “San José” to review old home services for cancellation."])
+    return "\n".join([heading, *lines, "", "Reply “save me money” and I’ll start checking your bills. You can follow the run on the Saving Board. Moving today? Reply “San José” to review old home services for cancellation."])
 
 
-def enqueue(config, message):
+def enqueue(config, message, *, auto_approve=False):
     binding = photon_gateway.identity(config)
     with store.database(write=True) as db:
+        if (store.current(db)["status"] != "waiting" or savings_activity.latest(db) is not None
+                or auto_mode.state(db)["enabled"]):
+            raise RuntimeError("Start a fresh demo before sending the invitation.")
         pending = db.execute("""SELECT message_id FROM photon_replies WHERE binding=? AND message_id LIKE 'demo-start:%'
-                                AND state IN ('pending','sending') ORDER BY reply_id DESC LIMIT 1""", (binding,)).fetchone()
+                                AND state IN ('pending','sending','accepted') ORDER BY reply_id DESC LIMIT 1""", (binding,)).fetchone()
+        if store.demo_auto_approve(db) != auto_approve:
+            store.event(db, "demo.auto_approval", {"enabled": auto_approve})
         if pending:
             return pending[0]
         key = "demo-start:" + uuid4().hex
@@ -97,8 +102,6 @@ def main():
     parser.add_argument("--preview", action="store_true", help="Verify the recipient and print the message without sending")
     args = parser.parse_args()
     os.environ["RECOUP_PHOTON_ENABLED"] = "1"
-    directory = Path(os.getenv("RECOUP_DATA_DIR", ROOT / ".recoup"))
-    os.environ.setdefault("RECOUP_DB_PATH", str(directory / "recoup.sqlite3"))
     config = photon_config.load_config()
     if not config:
         raise ValueError("Complete the private Photon configuration in PHOTON.md.")
@@ -106,6 +109,8 @@ def main():
     phone = os.getenv("RECOUP_DEMO_RECIPIENT") or (recipient_file.read_text().strip() if recipient_file.exists() else "")
     platform = verify_recipient(config, phone)
     if args.preview:
+        directory = Path(os.getenv("RECOUP_DATA_DIR", ROOT / ".recoup"))
+        os.environ.setdefault("RECOUP_DB_PATH", str(directory / "recoup.sqlite3"))
         print(compose())
         return
 
@@ -114,17 +119,22 @@ def main():
     launcher = None
     try:
         if not ready(gateway):
+            os.environ.update(fresh_demo_environment())
+            directory = Path(os.environ["RECOUP_DATA_DIR"])
             launcher = subprocess.Popen([sys.executable, "scripts/serve.py", "--photon", "--providers"])
             wait_ready(launcher, gateway, directory / "photon.log")
+        else:
+            directory = Path(os.getenv("RECOUP_DATA_DIR", ROOT / ".recoup"))
+            os.environ.setdefault("RECOUP_DB_PATH", str(directory / "recoup.sqlite3"))
         with LOCAL_HTTP.open(gateway, timeout=3) as response:
             health = json.load(response)
         if health.get("runtime") != photon_gateway.runtime_id(config) or not health.get("providers"):
             raise RuntimeError("The running gateway uses another database, conversation, or launch mode. "
-                               "Start this checkout with ./run.sh --photon --providers.")
+                               "Stop it to start a fresh demo, or set RECOUP_DATA_DIR to its fresh session directory.")
         if not ready(web):
-            raise RuntimeError("The Game Board is unavailable.")
-        key = enqueue(config, compose())
-        print(f"Game Board: {web}\nWaiting for Photon to accept the {platform} message to …{phone[-4:]}.", flush=True)
+            raise RuntimeError("The Saving Board is unavailable.")
+        key = enqueue(config, compose(), auto_approve=os.getenv("RECOUP_DEMO_AUTO_APPROVE", "1") == "1")
+        print(f"Saving Board: {web}\nWaiting for Photon to accept the {platform} message to …{phone[-4:]}.", flush=True)
         deadline = time.monotonic() + 30
         while True:
             with store.database() as db:
