@@ -47,7 +47,10 @@ def test_signed_phone_message_shares_dashboard_quote_and_sends_one_reply(databas
         while not sent and time.monotonic() < deadline:
             time.sleep(0.05)
     assert len(sent) == 1
-    assert "$52.46" in sent[0][0] and "Simulation" in sent[0][0]
+    outbound = sent[0][0]
+    assert all(fragment in outbound for fragment in ("$74.95", "$52.46", "Card A", "Card D"))
+    assert "simulation" not in outbound.lower() and "fictional" not in outbound.lower()
+    assert len(outbound) < 250
     assert api.get("/messages").json()[-1]["content"] == sent[0][0]
     assert len(api.get("/rewards/history").json()) == 1
     assert api.get("/dashboard").json()["rewards_earned_cents"] == 0

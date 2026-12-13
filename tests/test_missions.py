@@ -113,7 +113,7 @@ def test_rejection_and_chat(state):
     rejected = client.post(f"/missions/{store.MISSION}/reject", json={"revision": item["revision"]}, headers=CLIENT)
     assert rejected.json()["status"] == "rejected"
     sent = client.post("/messages", json={"content": "Cancel my gym membership"}, headers=CLIENT).json()
-    assert "Declined" in sent["content"]
+    assert "declined" in sent["content"].lower()
     assert client.get("/messages").json()[-1]["id"] == sent["id"]
     engine.tick(gym)
     assert gym.writes == 0

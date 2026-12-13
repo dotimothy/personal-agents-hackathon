@@ -26,11 +26,12 @@ def test_bound_decision_links_shared_reply_and_is_single_use(db, decision, statu
     rev = store.current(db)["revision"]
     command = f"{decision} Gym {rev}"
     prompt = send(db, "Cancel my gym membership")
-    for requirement in ("Simulation", "$50.00 monthly", "$0.00 cancellation fee", TERMS["effective_date"], command):
+    assert "Simulation" not in prompt
+    for requirement in ("$50.00 monthly", "$0.00 cancellation fee", TERMS["effective_date"], command):
         assert requirement in prompt
     prior = db.execute("SELECT COUNT(*) FROM messages").fetchone()[0]
     result = send(db, command)
-    assert "Simulation" in result
+    assert "Simulation" not in result
     assert db.execute("SELECT content FROM messages ORDER BY id DESC LIMIT 1").fetchone()[0] == result
     assert db.execute("SELECT COUNT(*) FROM messages").fetchone()[0] == prior + 2
     assert store.current(db)["status"] == status
@@ -72,3 +73,13 @@ def test_changed_and_expired_offers_require_a_new_prompt(db, modification):
 def test_shared_card_quote_and_ledger_answers(db):
     assert "$52.46" in send(db, "Which card should I use for my $1,499 laptop?")
     assert "$0.00" in conversation.respond(db, "How much have I saved?")["content"]
+
+
+def test_cancellation_status_answers_without_starting_or_approving_a_mission(db):
+    revision = store.current(db)["revision"]
+    assert "waiting for your approval" in send(db, "Is it cancelled?")
+    assert store.current(db)["revision"] == revision
+    assert not db.execute("SELECT 1 FROM photon_consent_prompts").fetchone()
+
+    store.transition(db, "completed", "mission.completed")
+    assert "confirmed your cancellation" in send(db, "Did you cancel it?")

@@ -153,7 +153,11 @@ def run(data, false_success, automatic=False):
                     page.get_by_role("button", name="Message Recoup", exact=True).click()
                     page.get_by_role("textbox", name="Message", exact=True).fill("How much have you saved me?")
                     page.get_by_role("button", name="Send Message").click()
-                    expect(page.get_by_role("log")).to_contain_text(f"${annual / 100:.2f} in annual savings")
+                    savings_reply = page.get_by_role("log").get_by_text(
+                        re.compile(r"cash recovered", re.IGNORECASE)
+                    )
+                    expect(savings_reply).to_contain_text(f"${annual / 100:.2f}")
+                    expect(savings_reply).to_contain_text("$0.00")
                     if not false_success:
                         page.get_by_role("textbox", name="Message", exact=True).fill("Which card should I use for a $1,499 laptop?")
                         page.get_by_role("button", name="Send Message").click()

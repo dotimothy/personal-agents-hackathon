@@ -8,6 +8,22 @@ from backend import auto_mode, card_chat, engine, store
 from backend.integrations import local_mail
 
 DECISION = re.compile(r"(Approve|Reject) Gym ([1-9][0-9]{0,17})", re.IGNORECASE)
+GYM_STATUS = re.compile(
+    r"\b(?:(?:is|was) (?:it|my (?:gym )?membership) cancell?ed|"
+    r"did you cancel (?:it|my (?:gym )?membership)|"
+    r"(?:gym|membership|cancellation) status)\b"
+)
+GYM_PROGRESS = {
+    "discovered": "I found your Demo Fitness membership and still need to check the cancellation terms.",
+    "researching": "I’m checking what it would take to cancel your Demo Fitness membership.",
+    "awaiting_approval": "I’ve checked the terms. I’m waiting for your approval before I cancel.",
+    "queued": "You’ve approved the cancellation. I’ll check the terms again before I send it.",
+    "executing": "I’m submitting your cancellation to Demo Fitness.",
+    "verifying": "I’m checking with Demo Fitness to confirm it went through.",
+    "completed": "Yes, Demo Fitness confirmed your cancellation.",
+    "paused": "I’ve paused the cancellation for review.",
+    "rejected": "You declined the cancellation, so I haven’t submitted it.",
+}
 
 
 def scan(db):
@@ -46,50 +62,66 @@ def initialize_prompts(db):
 
 def gym_reply(db, binding):
     item = scan(db)
-    text = f"Demo Fitness • {item['current_action']}."
     if item["status"] != "awaiting_approval":
-        return text + (" " + item["error"] if item["error"] else ""), None
+        return gym_progress(item), None
     terms = item["terms"]
-    text += (f" Cancel the {card_chat.money(terms['monthly_price_cents'])} monthly membership "
-             f"effective {terms['effective_date']} with a {card_chat.money(terms['fee_cents'])} cancellation fee.")
+    text = (f"I can cancel your {card_chat.money(terms['monthly_price_cents'])} monthly Demo Fitness membership. "
+            f"It would end on {terms['effective_date']} with a "
+            f"{card_chat.money(terms['fee_cents'])} cancellation fee.")
     if not binding:
         return text + " Use the approval controls on the mission to confirm or decline.", None
     revision = item["revision"]
-    return (text + f' Within 10 minutes reply “Approve Gym {revision}” or “Reject Gym {revision}”.',
+    return (text + f'\n\nWant me to go ahead? Within 10 minutes, reply “Approve Gym {revision}” or “Reject Gym {revision}”.',
             item)
 
 
+def gym_progress(item):
+    text = GYM_PROGRESS[item["status"]]
+    if item["status"] == "completed" and item["terms"]:
+        text += f" It takes effect on {item['terms']['effective_date']}."
+    if item["error"]:
+        text += " " + item["error"]
+    return text
+
+
 def answer(db, content, binding):
-    card_response = card_chat.reply(db, store.USER, content)
+    card_response = card_chat.reply(db, store.USER, content, compact=bool(binding))
     if card_response is not None:
         return card_response, None
     words = content.lower()
     if re.search(r"\b(auto[- ]?mode|better deals?|cheaper (?:internet|plans?))\b", words):
         settings = auto_mode.state(db)
         if not settings["enabled"]:
-            return "Auto Mode is off. Open Auto Mode on the dashboard to enable scheduled scans.", None
+            return "I’m not looking for deals automatically right now. You can turn them on in Settings → Auto Mode.", None
         if settings["deals"]:
             deal = settings["deals"][0]
             estimate = card_chat.money(deal["estimated_annual_savings_cents"])
-            return (f"The latest demo scan found {deal['title']} from {deal['merchant']} "
-                    f"with potential savings of {estimate} per year. Review the comparison in Auto Mode."), None
-        return "Automatic scans are on. The latest results and permissions are in Auto Mode.", None
+            return (f"{deal['merchant']} has a plan for {card_chat.money(deal['offer_monthly_cents'])}/month. "
+                    f"You’re paying {card_chat.money(deal['current_monthly_cents'])}/month. "
+                    f"It could save you {estimate} a year. The comparison is in Settings → Auto Mode."), None
+        return "I’m scanning for deals automatically. You can see the latest results in Settings → Auto Mode.", None
     if re.search(r"\b(refund|inbox|receipt|price adjustment)\b", words):
         case = local_mail.state(db, store.USER)["refund"]
         amount = card_chat.money(case["potential_recovery_cents"])
         if case["status"] == "awaiting_approval":
-            return f"Your demo laptop receipt qualifies for a {amount} price adjustment. Review and approve the simulated email in Inbox.", None
+            return f"Your laptop qualifies for a {amount} price adjustment. You can review and approve the request in Inbox.", None
         if case["status"] == "awaiting_merchant":
-            return "Your request is in the local outbox. The demo merchant reply is pending.", None
-        return f"The demo merchant promised a {amount} price adjustment. Settlement is pending and recovered cash is $0.00.", None
+            return "Your request is in the outbox. I’m waiting for the store’s reply.", None
+        return f"The store agreed to refund {amount}. The credit is still pending.", None
     if any(word in words for word in ("saved", "saving", "recovered")):
         dashboard = store.dashboard(db)
         annual = card_chat.money(dashboard["estimated_annual_savings_cents"])
         cash = card_chat.money(dashboard["verified_recovery_cents"])
-        return f"Verified demo cancellations project {annual} in annual savings. Recovered cash is {cash}.", None
+        if dashboard["estimated_annual_savings_cents"]:
+            return f"Your gym cancellation should save you {annual} a year. Cash recovered so far is {cash}.", None
+        return f"So far, annual savings are {annual} and cash recovered is {cash}. I’ll count savings once a cancellation is confirmed.", None
+    if GYM_STATUS.search(words):
+        return gym_progress(store.mission(db)), None
     if any(word in words for word in ("gym", "fitness", "membership", "rescan")):
         return gym_reply(db, binding)
-    return "I can check the gym membership, summarize savings, or compare your demo cards for a planned purchase.", None
+    if re.fullmatch(r"(?:hi|hey|hello|good (?:morning|afternoon|evening))[.!?\s]*", words):
+        return "Hi! What would you like me to look into?", None
+    return "What would you like to check? I can look up your gym cancellation, see how much you’ve saved, or compare your cards for a purchase.", None
 
 
 def decide(db, binding, match):
@@ -134,12 +166,8 @@ def respond(db, content, *, channel="web", photon_identity=None):
                 "Use the approval controls on the gym mission to confirm or decline.")
     else:
         text, prompt = answer(db, content, binding)
-    if binding:
-        text = "Simulation · " + text
     if reply_id is None:
         reply_id = store.message(db, "assistant", text)
-    else:
-        db.execute("UPDATE messages SET content=? WHERE id=?", (text, reply_id))
     if prompt:
         db.execute("""INSERT INTO photon_consent_prompts VALUES (?,?,?,?,unixepoch()+600)
             ON CONFLICT(binding) DO UPDATE SET revision=excluded.revision, scope=excluded.scope,

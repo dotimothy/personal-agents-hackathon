@@ -54,19 +54,30 @@ def money(cents):
     return f"{sign}${amount // 100:,}.{amount % 100:02d}"
 
 
-def format_quote(quote, amount):
+def format_quote(quote, amount, *, compact=False):
     cards = quote["ranked_cards"]
     by_id = {card["card_id"]: card for card in cards}
     best = by_id.get(quote["best_card_id"])
     default = by_id.get(quote["default_card_id"])
     if best is None:
         return "I couldn’t rank the cards with the available terms. Check your wallet in My Cards."
-    lines = [f"For {money(amount)} of planned spending, {best['alias']} has the highest estimated net reward under the fictional demo terms."]
+    if compact:
+        text = (f"I’d use {best['alias']} for the {money(amount)} purchase. "
+                f"Estimated net rewards: {money(best['net_reward_cents'])}.")
+        if default and default != best and quote["incremental_reward_cents"] is not None:
+            text += f" That’s {money(quote['incremental_reward_cents'])} more than {default['alias']}, your default."
+        if quote.get("conditional"):
+            text += " Some terms still need confirmation. The assumptions are in My Cards."
+        if best["net_reward_cents"] < 0:
+            text = (f"Even the best option, {best['alias']}, would cost about "
+                    f"{money(-best['net_reward_cents'])} more than it earns. Check the terms in My Cards.")
+        return text
+    lines = [f"I’d use {best['alias']} for this {money(amount)} planned purchase. It has the best estimated return under the fictional demo terms."]
     for rank, card in enumerate(cards, start=1):
         lines.append(f"{rank}. {card['alias']} — {money(card['gross_reward_cents'])} gross, "
                      f"{money(card['fees_cents'])} in fees, {money(card['net_reward_cents'])} net.")
     if default and quote["incremental_reward_cents"] is not None:
-        lines.append(f"Estimated additional rewards versus {default['alias']} (your default) are {money(quote['incremental_reward_cents'])}.")
+        lines.append(f"That’s an estimated {money(quote['incremental_reward_cents'])} more than using your default card, {default['alias']}.")
     if quote.get("conditional"):
         lines.append("This ranking depends on confirmation of the listed assumptions.")
     if best["net_reward_cents"] < 0:
@@ -78,7 +89,7 @@ def format_quote(quote, amount):
     return "\n".join(lines)
 
 
-def reply(db, user_id, content, *, recommend_fn=None):
+def reply(db, user_id, content, *, recommend_fn=None, compact=False):
     """Consume a card question or its follow-up within the caller's transaction."""
     db.execute("""CREATE TABLE IF NOT EXISTS pending_card_intents (
         user_id TEXT PRIMARY KEY, amount_cents INTEGER, category TEXT, updated_at INTEGER NOT NULL
@@ -107,7 +118,7 @@ def reply(db, user_id, content, *, recommend_fn=None):
             category=excluded.category, updated_at=excluded.updated_at""", (user_id, amount, category))
         questions = []
         if amount is None:
-            questions.append("What is the single planned purchase amount in US dollars?")
+            questions.append("What’s the purchase amount in US dollars?")
         if category is None:
             questions.append("Which purchase category applies? Choose electronics, groceries, dining, travel, gas, or other.")
         return " ".join(questions)
@@ -119,4 +130,4 @@ def reply(db, user_id, content, *, recommend_fn=None):
         quote = recommend_fn(db, user_id, {"amount_cents": amount, "currency": "USD", "category": category})
     except ValueError as error:
         return str(error)
-    return format_quote(quote, amount)
+    return format_quote(quote, amount, compact=compact)
