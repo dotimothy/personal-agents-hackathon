@@ -20,9 +20,11 @@ import {
   ShieldCheck,
   Sprout,
   Telescope,
+  ScanLine,
   Vault,
   X,
 } from "lucide-react";
+import { AutoMode } from "./auto-mode";
 import { Inbox } from "./inbox";
 import { MyCards } from "./my-cards";
 import { Board } from "./board";
@@ -41,6 +43,7 @@ const nav = [
   { name: "Agent Missions", icon: Flag },
   { name: "Your Vault", icon: Vault },
   { name: "Inbox", icon: Mail },
+  { name: "Auto Mode", icon: ScanLine },
   { name: "My Cards", icon: CreditCard },
   { name: "Transactions", icon: Receipt },
   { name: "Settings", icon: Settings },
@@ -451,6 +454,7 @@ export default function Page() {
                 ) && <p>Verified mission outcomes will appear here.</p>}
             </section>
           )}
+          {view === "Auto Mode" && <AutoMode gym={data?.missions.find(m => m.mission_type === "cancel_subscription")} />}
           {view === "Inbox" && <Inbox />}
           {view === "My Cards" && (
             <MyCards
