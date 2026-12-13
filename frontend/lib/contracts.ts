@@ -18,7 +18,17 @@ export interface Mission {
   } | null;
   error: string | null;
 }
+export interface ScanOverview {
+  enabled: boolean;
+  last_scan_at: string | null;
+  notte: string;
+  photon: string;
+  traceroot: string;
+  subscriptions: { merchant: string; account_id: string; monthly_cents: number }[];
+  latest_notice: string | null;
+}
 export interface Dashboard {
+  auto_scan: ScanOverview;
   photon_enabled?: boolean;
   rewards_earned_cents?: number;
   additional_rewards_earned_cents?: number;

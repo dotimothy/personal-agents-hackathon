@@ -5,6 +5,7 @@ import {
   request,
   type AutoModeState,
   type Mission,
+  type ScanOverview,
 } from "../lib/contracts";
 import "./auto-mode.css";
 
@@ -16,7 +17,7 @@ type Draft = {
 };
 const displayTime = (value: string) => new Date(value).toLocaleString();
 
-export function AutoMode({ gym }: { gym?: Mission }) {
+export function AutoMode({ gym, subscriptions }: { gym?: Mission; subscriptions: ScanOverview["subscriptions"] }) {
   const [state, setState] = useState<AutoModeState | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [error, setError] = useState("");
@@ -139,10 +140,9 @@ export function AutoMode({ gym }: { gym?: Mission }) {
       <div className="auto-heading">
         <ScanLine aria-hidden="true" />
         <div>
-          <h2>Automatic Scans</h2>
+          <h2>Auto Mode</h2>
           <p>
-            Check synthetic membership activity and local plan offers every five
-            minutes.
+            Scan demo transactions every five minutes for recurring charges and better deals. New findings appear in chat and on the board. A linked Photon conversation also receives alerts.
           </p>
         </div>
         <strong data-testid="auto-status">
@@ -304,6 +304,14 @@ export function AutoMode({ gym }: { gym?: Mission }) {
               </div>
             </dl>
           </div>
+          <h3>Recurring Payments</h3>
+          {subscriptions.length ? (
+            <dl className="terms">{subscriptions.map(s => (
+              <div key={s.account_id + ":" + s.merchant}>
+                <dt>{s.merchant}</dt><dd>{money(s.monthly_cents)}/month</dd>
+              </div>
+            ))}</dl>
+          ) : <p>{state.last_scan_at ? "No matching monthly payments." : "Awaiting first transaction scan."}</p>}
           <h3>Membership Usage</h3>
           <div data-testid="usage-evidence">
             {used ? (

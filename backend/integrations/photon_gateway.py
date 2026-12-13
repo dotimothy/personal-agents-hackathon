@@ -78,9 +78,11 @@ def deliver_one(config, send=None, now=None):
         delay = min(300, 2 ** min(row["attempts"] + 1, 9))
         retry_at = timestamp + max(delay, getattr(exc, "retry_after", 0) or 0)
     with store.database(write=True) as db:
-        db.execute("""UPDATE photon_replies SET state=?,provider_id=?,next_attempt=?
+        changed = db.execute("""UPDATE photon_replies SET state=?,provider_id=?,next_attempt=?
                       WHERE binding=? AND message_id=? AND attempts=?""",
-                   (state, provider_id, retry_at, *args, row["attempts"] + 1))
+                   (state, provider_id, retry_at, *args, row["attempts"] + 1)).rowcount
+        if changed and row["message_id"].startswith("auto-scan:"):
+            store.event(db, "notification.updated", {"message_id": row["reply_id"], "state": state})
     return True
 
 

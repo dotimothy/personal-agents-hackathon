@@ -1,8 +1,10 @@
 """Opt-in local scans and narrowly scoped, revocable gym cancellation authority."""
 import json
+import os
 from datetime import UTC, datetime, timedelta
 
-from backend import deal_scan, engine, store
+from backend import deal_scan, discovery, engine, gym_browser, store
+from backend.integrations import photon_gateway, scan_tracing
 
 SCAN_INTERVAL = timedelta(minutes=5)
 PERMISSION_LIFETIME = timedelta(hours=24)
@@ -12,6 +14,7 @@ MERCHANT = "Demo Fitness"
 
 def initialize(db):
     deal_scan.initialize(db)
+    photon_gateway.initialize(db)
     db.execute("""CREATE TABLE IF NOT EXISTS auto_permissions (
         id INTEGER PRIMARY KEY, user_id TEXT NOT NULL, mission_id TEXT NOT NULL,
         account TEXT NOT NULL, merchant TEXT NOT NULL, action TEXT NOT NULL,
@@ -145,7 +148,9 @@ def can_submit(db, approval):
     settings = _settings(db)
     if not settings["enabled"] or settings["permission_id"] != link[0]:
         return False
-    usage = deal_scan.scan(db, store.USER)["usage"]
+    with deal_scan.FIXTURE.open(encoding="utf-8") as source:
+        fixture = json.load(source)
+    usage = deal_scan.gym_usage(fixture.get("attendance") if fixture.get("user_id") == store.USER else None)
     return _eligible(_permission(db, settings), usage, approval["terms"], approval["revision"])
 
 
@@ -154,18 +159,44 @@ def _notify_deals(db, deals):
         summary = (f"I found a plan from {deal['merchant']} for "
                    f"${deal['offer_monthly_cents']/100:.2f} a month, down from ${deal['current_monthly_cents']/100:.2f}. "
                    f"That could save ${deal['estimated_annual_savings_cents']/100:.2f} per year.")
-        changed = db.execute(
-            """INSERT INTO auto_notified_deals VALUES(?,?,?)
-               ON CONFLICT(user_id,deal_id) DO UPDATE SET summary=excluded.summary
-               WHERE auto_notified_deals.summary != excluded.summary""",
-            (store.USER, deal["id"], summary),
-        ).rowcount
-        if changed:
-            message_id = store.message(db, "assistant", summary)
-            store.event(db, "message.created", {"message_id": message_id, "deal_id": deal["id"]})
+        notify(db, deal["id"], summary)
 
 
-def tick():
+def notify(db, finding_id, summary):
+    changed = db.execute(
+        """INSERT INTO auto_notified_deals VALUES(?,?,?)
+           ON CONFLICT(user_id,deal_id) DO UPDATE SET summary=excluded.summary
+           WHERE auto_notified_deals.summary != excluded.summary""",
+        (store.USER, finding_id, summary),
+    ).rowcount
+    if changed:
+        message_id = store.message(db, "assistant", summary)
+        store.event(db, "message.created", {"message_id": message_id, "finding_id": finding_id})
+        binding = os.getenv("RECOUP_PHOTON_BINDING")
+        if os.getenv("RECOUP_PHOTON_ENABLED") == "1" and binding:
+            key = f"auto-scan:{message_id}"
+            db.execute("""INSERT INTO photon_replies(binding,event_id,message_id,reply_id)
+                          VALUES(?,?,?,?)""", (binding, key, key, message_id))
+
+
+def overview(db):
+    row = db.execute("""SELECT payload FROM events WHERE user_id=? AND type='auto_mode.scanned'
+                        ORDER BY event_id DESC LIMIT 1""", (store.USER,)).fetchone()
+    last = json.loads(row[0]) if row else {}
+    settings = _settings(db)
+    binding = os.getenv("RECOUP_PHOTON_BINDING")
+    photon = "Dashboard chat"
+    if os.getenv("RECOUP_PHOTON_ENABLED") == "1" and binding:
+        delivery = db.execute("""SELECT state FROM photon_replies WHERE binding=? AND message_id LIKE 'auto-scan:%'
+                                 ORDER BY reply_id DESC LIMIT 1""", (binding,)).fetchone()
+        photon = f"Last notification {delivery[0]}" if delivery else "Linked · awaiting notification"
+    return dict(enabled=bool(settings["enabled"]), last_scan_at=settings["last_scan_at"],
+                notte=last.get("notte", "Awaiting offer check"), photon=photon,
+                traceroot=last.get("trace_id") or ("Local scan event" if row else "Awaiting first scan"),
+                subscriptions=last.get("subscriptions", []), latest_notice=last.get("notice"))
+
+
+def tick(run_scan=None):
     # The common (off / not due) case takes only a read lock. The transaction
     # below rechecks eligibility, so racing processes cannot perform two scans.
     with store.database() as db:
@@ -177,10 +208,27 @@ def tick():
         stamp = datetime.now(UTC)
         if not settings["enabled"] or datetime.fromisoformat(settings["next_scan_at"]) > stamp:
             return False
-        result = deal_scan.scan(db, store.USER)
-        _notify_deals(db, result["deals"])
-        db.execute("UPDATE auto_settings SET last_scan_at=?,next_scan_at=? WHERE user_id=?",
-                   (stamp.isoformat(), (stamp + SCAN_INTERVAL).isoformat(), store.USER))
+        next_due = (stamp + SCAN_INTERVAL).isoformat()
+        db.execute("UPDATE auto_settings SET next_scan_at=? WHERE user_id=?", (next_due, store.USER))
+        revision = settings["revision"]
+    return (run_scan or finish_scan)(revision, next_due)
+
+
+def finish_scan(revision, next_due):
+    offer, notte = gym_browser.read_catalog_offer()
+    with store.database(write=True) as db:
+        settings = _settings(db)
+        if not settings["enabled"] or settings["revision"] != revision or settings["next_scan_at"] != next_due:
+            return False
+        subscriptions = discovery.recurring_charges(db, store.USER, deal_scan.DEMO_DATE)
+        result = deal_scan.scan(db, store.USER, offer, subscriptions)
+        deals = result["deals"]
+        others = [sub for sub in subscriptions if all(sub["merchant"] != d["merchant"] for d in deals)]
+        if others:
+            items = ", ".join(f"{s['merchant']} (${s['monthly_cents']/100:.2f}/month)" for s in others)
+            notify(db, "recurring-payments", "I found recurring payments to review: " + items + ".")
+        _notify_deals(db, deals)
+        db.execute("UPDATE auto_settings SET last_scan_at=? WHERE user_id=?", (store.now(), store.USER))
         permission = _permission(db, settings)
         mission = store.current(db)
         usage = result["usage"]
@@ -189,5 +237,10 @@ def tick():
             approved = engine.decide(db, mission["revision"], True, standing=True)
             db.execute("INSERT INTO auto_approvals VALUES(?,?,?)",
                        (approved["authorization_id"], permission["id"], json.dumps(usage)))
-        store.event(db, "auto_mode.scanned", {"deals_found": len(result["deals"])})
+        notice = db.execute("""SELECT m.content FROM messages m JOIN events e
+                             ON json_extract(e.payload,'$.message_id')=m.id
+                             WHERE e.user_id=? AND json_extract(e.payload,'$.finding_id') IS NOT NULL
+                             ORDER BY m.id DESC LIMIT 1""", (store.USER,)).fetchone()
+        store.event(db, "auto_mode.scanned", dict(deals_found=len(deals), subscriptions=subscriptions,
+                    notte=notte, trace_id=scan_tracing.current_id(), notice=notice[0] if notice else None))
         return True

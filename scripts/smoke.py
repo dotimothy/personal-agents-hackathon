@@ -30,7 +30,7 @@ def get(url):
 
 
 def exercise_auto(page, base):
-    page.get_by_role("button", name="Auto Mode", exact=True).click()
+    page.get_by_role("button", name="Settings", exact=True).click()
     scan = page.get_by_role("checkbox", name="Enable Automatic Scans")
     cancel = page.get_by_role("checkbox", name="Allow Fee-Free Gym Cancellation")
     save = page.get_by_role("button", name="Save Permissions", exact=True)
@@ -39,6 +39,7 @@ def exercise_auto(page, base):
     save.click()
     expect(page.get_by_test_id("plan-deals")).to_contain_text("$240", timeout=20000)
     assert get(base + "/api/dashboard")["estimated_annual_savings_cents"] == 0
+    expect(page.get_by_text("Cedar Cloud Storage", exact=True)).to_be_visible()
     assert get(base + "/api/auto-mode")["usage"]["eligible"]
     expect(cancel).to_be_enabled()
     cancel.check()
@@ -58,6 +59,12 @@ def exercise_auto(page, base):
     page.get_by_role("button", name="Disable Auto Mode", exact=True).click()
     expect(scan).not_to_be_checked()
     assert not get(base + "/api/auto-mode")["enabled"]
+    page.get_by_role("button", name="Game Board", exact=True).click()
+    overview = page.locator(".scan-overview")
+    expect(overview).to_contain_text("Local offer catalog")
+    expect(overview).to_contain_text("Dashboard chat")
+    expect(overview).to_contain_text("Local scan event")
+    expect(overview).to_contain_text("could save $240.00")
     print("PASS  Scan-only found a $240/year offer. Scoped consent cancelled one unused gym membership, verified $600/year.")
 
 

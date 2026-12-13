@@ -45,3 +45,12 @@ The SQLite inbox is the primary email provider for both web chat and Photon demo
 ## Auto Mode
 
 Scans and the separate gym cancellation permission default to off. Scheduled scans compare the demo internet bill and offer using price, fees, taxes, speed, data allowance and contract terms. The report shows potential savings. With a reviewed, time-limited permission, the gym workflow checks attendance evidence and current merchant terms before submitting a cancellation. The independent membership readback remains the source for verified annual savings.
+
+### Scheduled findings and notifications
+
+Under **Settings → Auto Mode**, enable automatic scans and save. The worker runs immediately and every five minutes while Recoup is running. It checks the latest three charges for a consistent monthly amount on the same account, compares the billed internet price to the offer, and posts new or changed findings in chat. The Game Board shows the latest alert and the actual offer, messaging and trace paths. Gym cancellation still has a separate permission.
+
+- The default offline run uses the local catalog, dashboard chat and SQLite scan events.
+- To use Notte, set `NOTTE_API_KEY` and `RECOUP_OFFER_URL` to a public HTTPS copy of the read-only demo merchant page `/offers/internet`. Expose only that offer page. Start with `./run.sh --providers`. If the offer lookup fails, the board identifies the local fallback.
+- To instrument scheduled scans with TraceRoot, run `uv sync --extra tracing`, set `TRACEROOT_API_KEY`, and start with `--providers`. The board shows the recorded trace ID. The SDK exports asynchronously.
+- To send findings to the linked Photon conversation, follow [Photon setup](PHOTON.md) and start with `./run.sh --photon --providers` or `./run.sh --photon`. Queued notifications use the gateway's persistent delivery and retry logic. The board shows the latest delivery state.

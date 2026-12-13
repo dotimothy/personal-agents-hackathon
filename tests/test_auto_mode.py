@@ -67,7 +67,7 @@ def test_scan_only_concurrency_and_restart(gym):
         db.execute("UPDATE auto_settings SET next_scan_at=?", (store.now(),))
     auto_mode.tick()
     with store.database() as db:
-        assert db.execute("SELECT COUNT(*) FROM auto_notified_deals").fetchone()[0] == 1
+        assert db.execute("SELECT COUNT(*) FROM auto_notified_deals").fetchone()[0] == 2
         assert db.execute("SELECT COUNT(*) FROM messages WHERE content LIKE '%Demo Internet%'").fetchone()[0] == 1
         assert store.dashboard(db)["estimated_annual_savings_cents"] == 0
 
@@ -152,3 +152,58 @@ def test_disable_during_submission_keeps_verification(gym):
     engine.tick(gym)
     assert status() == "completed" and gym.writes == 1
     assert settings()["allow_gym_cancel"] is False
+
+
+def test_scan_notifications_reach_only_the_linked_photon_outbox(gym, monkeypatch):
+    from backend.integrations import photon_config, photon_gateway
+    config = photon_config.PhotonConfig("test", "project", "peer", "agent", "space", "secret")
+    binding = photon_gateway.identity(config)
+    monkeypatch.setenv("RECOUP_PHOTON_ENABLED", "1")
+    monkeypatch.setenv("RECOUP_PHOTON_BINDING", binding)
+    configure(True, False)
+    assert auto_mode.tick()
+    with store.database() as db:
+        overview = auto_mode.overview(db)
+        assert overview["photon"] == "Last notification pending"
+        assert {s["merchant"] for s in overview["subscriptions"]} == {
+            "Harbor Streaming", "Cedar Cloud Storage", "Demo Internet", "Demo Fitness"}
+    delivered = []
+    def send(config, content, key):
+        delivered.append((content, key))
+        return "synthetic"
+    while photon_gateway.deliver_one(config, send):
+        pass
+    assert len(delivered) == 2 and len({key for _, key in delivered}) == 2
+    with store.database(write=True) as db:
+        assert auto_mode.overview(db)["photon"] == "Last notification accepted"
+        db.execute("UPDATE auto_settings SET next_scan_at=?", (store.now(),))
+    assert auto_mode.tick()
+    assert not photon_gateway.deliver_one(config, send)
+
+
+def test_missing_billed_charge_excludes_internet_offer(gym):
+    with store.database(write=True) as db:
+        db.execute("DELETE FROM transactions WHERE source_id='demo_internet_dec'")
+    configure(True, False)
+    assert auto_mode.tick()
+    assert not settings()["deals"]
+    with store.database() as db:
+        assert "Demo Internet" not in auto_mode.overview(db)["latest_notice"]
+
+
+def test_notte_scrape_reads_offer_and_failure_uses_local_catalog(monkeypatch):
+    import io
+    from urllib import request
+    from backend import gym_browser
+    offer = json.loads(deal_scan.FIXTURE.read_text())["internet"]["offer"]
+    monkeypatch.setenv("RECOUP_PROVIDERS", "1")
+    monkeypatch.setenv("RECOUP_OFFER_URL", "https://demo.invalid/offers/internet")
+    monkeypatch.setenv("NOTTE_API_KEY", "synthetic")
+    def respond(req, timeout):
+        assert req.full_url == "https://api.notte.cc/scrape"
+        assert json.loads(req.data)["url"] == "https://demo.invalid/offers/internet"
+        return io.BytesIO(json.dumps({"markdown": "```json\n" + json.dumps(offer) + "\n```"}).encode())
+    monkeypatch.setattr(request, "urlopen", respond)
+    assert gym_browser.read_catalog_offer() == (offer, "Read public offer with Notte")
+    monkeypatch.setattr(request, "urlopen", lambda *a, **kw: io.BytesIO(b"invalid"))
+    assert gym_browser.read_catalog_offer() == (None, "Notte unavailable · local offer catalog")

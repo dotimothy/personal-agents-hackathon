@@ -46,7 +46,11 @@ def serve():
     modes.add_argument("--photon", action="store_true", help="Enable Photon messaging for the synthetic demo")
     modes.add_argument("--offline", action="store_true", help="Run the local fixture demo (default)")
     parser.add_argument("--demo", action="store_true", help="Use synthetic demo data (default)")
+    parser.add_argument("--providers", action="store_true", help="Enable configured Notte and TraceRoot scan adapters")
     args = parser.parse_args()
+    if args.offline and args.providers:
+        parser.error("--offline and --providers cannot be used together")
+    binding = ""
     os.chdir(ROOT)
     directory = Path(os.environ.get("RECOUP_DATA_DIR", ROOT / ".recoup")).resolve()
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -58,10 +62,13 @@ def serve():
         sys.path.insert(0, str(ROOT))
         from backend.integrations.photon_config import load_config, status
         os.environ["RECOUP_PHOTON_ENABLED"] = "1"
-        if not load_config():
+        config = load_config()
+        if not config:
             details = status()
             missing = ", ".join(details["missing_fields"])
             raise ValueError("Photon configuration incomplete. " + (missing or details["error"] or "Check the profile.") + " See PHOTON.md.")
+        from backend.integrations.photon_gateway import identity
+        binding = identity(config)
         ports.append(int(os.environ.get("RECOUP_PHOTON_PORT", 8002)))
     if len(set(ports)) != len(ports) or any(not 1 <= port <= 65535 for port in ports):
         raise ValueError("Choose distinct service ports between 1 and 65535.")
@@ -74,6 +81,7 @@ def serve():
         raise RuntimeError("Frontend build missing. Run ./setup.sh --offline.")
     env = dict(os.environ, NEXT_TELEMETRY_DISABLED="1", RECOUP_API_PORT=api_port,
                RECOUP_MERCHANT_PORT=merchant_port, RECOUP_WEB_PORT=web_port, RECOUP_PHOTON_ENABLED="1" if args.photon else "0")
+    env.update(RECOUP_PROVIDERS="1" if args.providers else "0", RECOUP_PHOTON_BINDING=binding)
     env.setdefault("RECOUP_DB_PATH", str(directory / "recoup.sqlite3"))
     env.setdefault("RECOUP_MERCHANT_DB_PATH", str(directory / "merchant.sqlite3"))
     uvicorn = [sys.executable, "-m", "uvicorn", "--host", "127.0.0.1", "--port"]
@@ -94,11 +102,13 @@ def serve():
             log_path = directory / f"{name}.log"
             log = stack.enter_context(log_path.open("a"))
             child_env = env if name == "photon" else local_env
+            if name != "api" or not args.providers:
+                child_env = {k: v for k, v in child_env.items() if not k.startswith(("NOTTE_", "TRACEROOT_"))}
             process = subprocess.Popen(command, cwd=cwd, env=child_env, stdout=log, stderr=log)
             stack.callback(stop, process)
             wait_ready(process, f"http://127.0.0.1:{port}{path}", log_path)
             processes.append((name, process, log_path))
-        mode = "Photon messaging with synthetic merchants" if args.photon else "Offline simulation"
+        mode = "Photon messaging with synthetic merchants" if args.photon else ("Provider-enabled simulation" if args.providers else "Offline simulation")
         print(f"{mode} ready at http://127.0.0.1:{web_port}\nLogs and demo state in {directory}", flush=True)
         while True:
             for name, process, log_path in processes:

@@ -110,3 +110,8 @@
     display: none;
   }
 }
+
+.scan-overview {
+  margin-top: 16px;
+  overflow-wrap: anywhere;
+}

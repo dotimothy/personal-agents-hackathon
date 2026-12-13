@@ -67,7 +67,24 @@ class Mission(BaseModel):
     terms: GymTerms | None
 
 
+class RecurringCharge(BaseModel):
+    merchant: str
+    account_id: str
+    monthly_cents: int
+
+
+class ScanOverview(BaseModel):
+    enabled: bool
+    last_scan_at: str | None
+    notte: str
+    photon: str
+    traceroot: str
+    subscriptions: list[RecurringCharge]
+    latest_notice: str | None
+
+
 class Dashboard(BaseModel):
+    auto_scan: ScanOverview
     photon_enabled: bool = False
     verified_recovery_cents: int
     estimated_annual_savings_cents: int

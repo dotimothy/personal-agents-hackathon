@@ -20,7 +20,6 @@ import {
   ShieldCheck,
   Sprout,
   Telescope,
-  ScanLine,
   Vault,
   X,
 } from "lucide-react";
@@ -43,7 +42,6 @@ const nav = [
   { name: "Agent Missions", icon: Flag },
   { name: "Your Vault", icon: Vault },
   { name: "Inbox", icon: Mail },
-  { name: "Auto Mode", icon: ScanLine },
   { name: "My Cards", icon: CreditCard },
   { name: "Transactions", icon: Receipt },
   { name: "Settings", icon: Settings },
@@ -425,6 +423,20 @@ export default function Page() {
               {actions}
             </div>
           )}
+          {view === "Game Board" && data?.auto_scan && (
+            <section className="panel detail scan-overview">
+              <div className="section-heading">
+                <h2>Auto Mode · {data.auto_scan.enabled ? "On" : "Off"}</h2>
+                <button className="quiet" onClick={() => setView("Settings")}>Manage settings</button>
+              </div>
+              {data.auto_scan.latest_notice && <p role="status">{data.auto_scan.latest_notice}</p>}
+              <dl className="terms">
+                <div><dt>Notte · Offer lookup</dt><dd>{data.auto_scan.notte}</dd></div>
+                <div><dt>Photon · Notifications</dt><dd>{data.auto_scan.photon}</dd></div>
+                <div><dt>TraceRoot · Scan trace</dt><dd>{data.auto_scan.traceroot}</dd></div>
+              </dl>
+            </section>
+          )}
           {view === "Agent Missions" && <div className="single">{actions}</div>}
           {view === "Your Vault" && (
             <section className="panel detail">
@@ -454,7 +466,6 @@ export default function Page() {
                 ) && <p>Verified mission outcomes will appear here.</p>}
             </section>
           )}
-          {view === "Auto Mode" && <AutoMode gym={data?.missions.find(m => m.mission_type === "cancel_subscription")} />}
           {view === "Inbox" && <Inbox />}
           {view === "My Cards" && (
             <MyCards
@@ -500,6 +511,9 @@ export default function Page() {
                 <p>No demo transactions have been recorded.</p>
               )}
             </section>
+          )}
+          {view === "Settings" && (
+            <AutoMode gym={data?.missions.find(m => m.mission_type === "cancel_subscription")} subscriptions={data?.auto_scan.subscriptions ?? []} />
           )}
           {view === "Settings" && (
             <section className="panel detail">

@@ -9,7 +9,7 @@ from fastapi.responses import StreamingResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from backend import auto_mode, card_quotes, conversation, engine, rewards, store
-from backend.integrations import local_mail
+from backend.integrations import local_mail, scan_tracing
 from backend.models.contracts import AutoPermissions, MailApproval, CardEdit, CardInput, Dashboard, MessageInput, Mission, PurchaseInput, Revision
 
 log = logging.getLogger(__name__)
@@ -21,9 +21,10 @@ def process_local_mail():
 
 
 async def worker(stop, adapter):
+    run_scan = scan_tracing.instrument(auto_mode.finish_scan)
     while not stop.is_set():
         try:
-            await asyncio.to_thread(auto_mode.tick)
+            await asyncio.to_thread(auto_mode.tick, run_scan)
         except Exception:
             log.exception("Automatic scan could not finish.")
         try:
@@ -97,7 +98,7 @@ def ready():
 @app.get("/dashboard", response_model=Dashboard)
 def dashboard():
     with store.database() as db:
-        return dict(store.dashboard(db), photon_enabled=os.environ.get("RECOUP_PHOTON_ENABLED") == "1")
+        return dict(store.dashboard(db), auto_scan=auto_mode.overview(db), photon_enabled=os.environ.get("RECOUP_PHOTON_ENABLED") == "1")
 
 
 @app.get("/missions", response_model=list[Mission])

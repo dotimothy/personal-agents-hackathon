@@ -94,3 +94,31 @@ def cancel_membership(*, expected_terms: dict | None = None) -> Membership:
         # This observes the confirmation screen. The mission worker separately
         # calls read_membership() before recording a verified cancellation.
         return observed(page)
+
+
+def read_catalog_offer():
+    """Scrape only the configured public demo offer page through Notte."""
+    import json
+    from urllib.request import Request, urlopen
+
+    url = os.getenv("RECOUP_OFFER_URL", "")
+    key = os.getenv("NOTTE_API_KEY")
+    if os.getenv("RECOUP_PROVIDERS") != "1" or not key or not url:
+        return None, "Local offer catalog"
+    try:
+        parsed = urlsplit(url)
+        if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
+            raise ValueError("Expected a public HTTPS offer page")
+        request = Request("https://api.notte.cc/scrape",
+                          data=json.dumps({"url": url, "scrape_links": False}).encode(),
+                          headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
+        with urlopen(request, timeout=15) as response:
+            markdown = json.loads(response.read(131072))["markdown"].strip()
+        if markdown.startswith("```") and markdown.endswith("```"):
+            markdown = markdown.split("\n", 1)[1][:-3].strip()
+        offer = json.loads(markdown)
+        if not isinstance(offer, dict) or not offer.get("source_id"):
+            raise ValueError("Unrecognized catalog record")
+        return offer, "Read public offer with Notte"
+    except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError):
+        return None, "Notte unavailable · local offer catalog"
