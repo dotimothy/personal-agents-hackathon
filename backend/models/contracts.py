@@ -100,7 +100,53 @@ class SavingsRun(BaseModel):
     steps: list[SavingsStep]
 
 
+class VendorReference(BaseModel):
+    name: str
+    url: str
+
+
+class Transaction(BaseModel):
+    source_id: str
+    user_id: str
+    account_id: str
+    posted_on: str
+    merchant: str
+    amount_cents: int
+    currency: str
+    simulation: bool
+    example_vendor: VendorReference | None
+
+
+class BrowserFrame(BaseModel):
+    id: int
+    provider: str
+    stage: str
+    created_at: str
+
+
+class MoveService(BaseModel):
+    merchant: str
+    account: str
+    kind: Literal["internet", "electricity", "portable", "review"]
+    charges: int
+    last_amount_cents: int
+    last_posted_on: str
+
+
+class MovePlan(BaseModel):
+    updated_at: str
+    city: str | None
+    date: str
+    status: Literal["scanning","needs_city","review","queued","executing","completed","paused","declined","no_services","old_cancelled","enrolling","enrollment_queued"]
+    checked: int
+    executor: str | None
+    services: list[MoveService]
+
+
 class Dashboard(BaseModel):
+    move_plan: MovePlan | None = None
+    cancellation_frames: list[BrowserFrame] = Field(default_factory=list)
+    demo_invitation: Literal["pending", "sending", "accepted", "paused"] | None = None
     savings_run: SavingsRun | None = None
     last_chat_provider: str | None = None
     auto_scan: ScanOverview

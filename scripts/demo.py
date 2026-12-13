@@ -54,7 +54,7 @@ def transaction_message(rows, invitation=None):
         lines.append(f"{row['posted_on']} · {row['merchant']} · {value}")
     if invitation:
         return invitation.replace("[[LEDGER]]", "\n".join(lines) or "No transactions recorded.")
-    return "\n".join([heading, *lines, "", "Reply “save me money” and I’ll start checking your bills. You can follow the run on the Game Board."])
+    return "\n".join([heading, *lines, "", "Reply “save me money” and I’ll start checking your bills. You can follow the run on the Game Board. Moving today? Reply “San José” to review old home services for cancellation."])
 
 
 def enqueue(config, message):
@@ -75,7 +75,13 @@ def enqueue(config, message):
 def compose():
     with store.database() as db:
         rows = list(discovery.transactions(db, store.USER))
-    return transaction_message(rows, openai_chat.demo_invitation(len(rows)))
+    message = transaction_message(rows, openai_chat.demo_invitation(len(rows)))
+    host_file = ROOT / ".recoup/dashboard-public-hostname"
+    if host_file.is_file():
+        host = host_file.read_text().strip()
+        if re.fullmatch(r"[a-z0-9-]+\.trycloudflare\.com", host):
+            message += f"\n\nTransactions and example vendor sites: https://{host}/?view=transactions"
+    return message
 
 
 def ready(url):

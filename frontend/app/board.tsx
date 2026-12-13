@@ -1,4 +1,9 @@
-import { motion } from "framer-motion";
+import { useState } from "react";
+import { BoardTerrain } from "./board-terrain";
+import { SavingsActivity } from "./savings-activity";
+import { moveStages } from "../lib/move-state";
+import { boardState } from "../lib/board-state";
+import "./board-flow.css";
 import {
   BookOpen,
   Bolt,
@@ -8,14 +13,13 @@ import {
   Gift,
   House,
   Landmark,
-  MapPin,
   Receipt,
   RotateCcw,
   ShoppingBag,
   Ticket,
   Vault,
 } from "lucide-react";
-import { label, type Mission } from "../lib/contracts";
+import { label, type Mission, type Dashboard } from "../lib/contracts";
 
 const spaces = [
   { name: "Your Home", icon: House, color: "gold", row: 1, col: 1 },
@@ -37,18 +41,29 @@ const spaces = [
   },
   { name: "Gym", icon: Dumbbell, color: "mint", row: 2, col: 1 },
 ];
-export function Board({
-  mission,
-  reduced,
-  select,
-}: {
-  mission?: Mission;
-  reduced: boolean;
-  select: (name: string) => void;
+export function Board({ mission, data, disabled, start, reduced, select }: {
+  mission?: Mission; data: Dashboard | null; disabled: boolean; start: () => Promise<void>;
+  reduced: boolean; select: (name: string) => void;
 }) {
-  const moving = ["queued", "executing", "verifying"].includes(
-    mission?.status ?? "",
-  );
+  const [starting, setStarting] = useState(false);
+  const invitation = data?.demo_invitation ?? null;
+  const run = invitation ? null : data?.savings_run ?? null;
+  const state = boardState(run, invitation);
+  const merchantActive = mission && ["queued", "executing", "verifying"].includes(mission.status);
+  const recentOutcome = mission && run?.finished_at && ["completed", "paused", "rejected"].includes(mission.status)
+    && Date.parse(mission.updated_at) >= Date.parse(run.finished_at);
+  const followMerchant = merchantActive || (!invitation && recentOutcome);
+  const move = data?.move_plan;
+  const moveStage = move && !invitation && (!run || move.updated_at >= run.started_at) &&
+    (!followMerchant || !mission || move.updated_at >= mission.updated_at) ? moveStages[move.status] : null;
+  const location = moveStage ? moveStage[1] : followMerchant ? (mission?.status === "completed" ? "Your Vault" : "Gym") : state.location;
+  const activeSpace = spaces.find(space => space.name === location)!;
+  const activeLabel = moveStage ? moveStage[0] : followMerchant && mission ? label(mission.current_action) : starting ? "Starting Scan" : state.title;
+  const focusEvidence = () => {
+    const details = document.querySelector<HTMLDetailsElement>("#sponsor-details");
+    if (details) details.open = true;
+    document.getElementById("live-savings-run")?.focus();
+  };
   return (
     <section aria-label="Game Board" className="panel board-panel">
       <div className="section-heading">
@@ -57,103 +72,47 @@ export function Board({
           <Compass size={20} />
         </span>
       </div>
+      <div className="board-flow">
+        <div role="status"><b>{activeLabel}</b><p>{moveStage ? moveStage[2] : followMerchant ? "Follow the Demo Fitness cancellation in Agent Missions." : state.detail}</p></div>
+        <button className="primary" disabled={disabled || starting || Boolean(run && !run.finished_at)} onClick={async () => {
+          setStarting(true);
+          try { await start(); } finally { setStarting(false); }
+        }}>{starting ? "Starting Scan" : run && !run.finished_at ? "Scan In Progress" : "Save Me Money"}</button>
+      </div>
       <div className="frame">
         <div className="board">
           {spaces.map(({ name, icon: Icon, color, row, col }) => (
             <button
               key={name}
-              onClick={() => select(name)}
+              onClick={() => name === "Opportunity Hub" && run ? focusEvidence() : select(name)}
               className={"tile " + color}
               style={{ gridRow: row, gridColumn: col }}
               aria-label={name}
+              aria-current={name === location ? "location" : undefined}
             >
               <span className="tile-band" />
               <Icon aria-hidden="true" />
               <span>{name}</span>
-              {name === "Gym" && mission && <span className="tile-dot" />}
+              {name === location && <span className="tile-dot" aria-hidden="true" />}
             </button>
           ))}
           <div className="meadow">
-            <svg
-              className="landscape"
-              viewBox="0 0 300 300"
-              preserveAspectRatio="none"
-              aria-hidden="true"
-            >
-              <defs>
-                <pattern
-                  id="contours"
-                  width="60"
-                  height="34"
-                  patternUnits="userSpaceOnUse"
-                  patternTransform="rotate(-24)"
-                >
-                  <path
-                    d="M0 12q15-8 30 0t30 0"
-                    fill="none"
-                    stroke="#b6d1b4"
-                    strokeWidth="1"
-                  />
-                </pattern>
-                <g id="pine">
-                  <path
-                    d="m0 -18 -8 16h4l-7 10h22l-7-10h4z"
-                    fill="#9ab99a"
-                    stroke="#719276"
-                  />
-                  <path d="M0 6v8" stroke="#719276" strokeWidth="3" />
-                </g>
-              </defs>
-              <path fill="url(#contours)" d="M0 0h300v300H0z" />
-              <path
-                d="M-10 208q35-76 75-68t46-62q5-37 45-46t79-53"
-                fill="none"
-                stroke="#f6ebbd"
-                strokeWidth="12"
-              />
-              <path
-                d="M-10 208q35-76 75-68t46-62q5-37 45-46t79-53"
-                fill="none"
-                stroke="#ab9563"
-                strokeDasharray="3 5"
-              />
-              <g>
-                <use href="#pine" x="26" y="57" />
-                <use href="#pine" x="41" y="64" />
-                <use href="#pine" x="48" y="45" />
-                <use href="#pine" x="260" y="228" />
-                <use href="#pine" x="276" y="216" />
-                <use href="#pine" x="278" y="246" />
-                <use href="#pine" x="32" y="267" />
-              </g>
-              <path
-                d="m225 63 18-31 19 31zm22 0 14-24 17 24z"
-                fill="#c2d4ae"
-                stroke="#96ad8c"
-              />
-            </svg>
-            <motion.img
-              className="explorer"
-              src="/explorer.svg"
-              alt="Recoup’s adventurer"
-              animate={
-                moving && !reduced
-                  ? { y: [0, -4, 0], rotate: [-2, 2, -2] }
-                  : { y: 0, rotate: 0 }
-              }
-              transition={{
-                duration: 0.8,
-                repeat: moving && !reduced ? Infinity : 0,
-              }}
-            />
-            <strong>Recoup.</strong>
-            <span className="agent-state">
-              <MapPin size={12} />
-              {mission ? label(mission.current_action) : "Your Home"}
-            </span>
+            <BoardTerrain point={[19 + (activeSpace.col - 1) * 20, 26 + (activeSpace.row - 1) * 16]} reduced={reduced} />
+            <strong className="board-caption">{location}</strong>
           </div>
         </div>
       </div>
+      {move && moveStage && move.checked > 0 && <details className="board-details">
+        <summary>Old Bills Reviewed · {move.checked} Transactions</summary>
+        <p>{move.executor} reviewed the ledger for the move{move.city ? " to " + move.city : ""}.</p>
+        <ul>{move.services.map(s => <li key={s.account + s.merchant}><b>{s.merchant}</b> · {s.charges} charges · {
+          s.kind === "portable" ? "Keep across move" : s.kind === "review" ? "Separate review" : "Old home service"
+        }</li>)}</ul>
+      </details>}
+      <details className="board-details" id="sponsor-details">
+        <summary>Live Run And Sponsor Evidence</summary>
+        <SavingsActivity key={run?.id ?? 0} run={run} />
+      </details>
     </section>
   );
 }

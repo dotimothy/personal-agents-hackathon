@@ -5,12 +5,12 @@ import os
 from contextlib import asynccontextmanager, contextmanager
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from backend import auto_mode, card_quotes, conversation, discovery, engine, rewards, savings_activity, store
+from backend import auto_mode, browser_activity, card_quotes, conversation, discovery, engine, moving, rewards, savings_activity, store, vendors
 from backend.integrations import local_mail, scan_tracing
-from backend.models.contracts import AutoPermissions, MailApproval, CardEdit, CardInput, Dashboard, MessageInput, Mission, PurchaseInput, Revision
+from backend.models.contracts import AutoPermissions, MailApproval, CardEdit, CardInput, Dashboard, MessageInput, Mission, PurchaseInput, Revision, Transaction
 
 log = logging.getLogger(__name__)
 
@@ -29,6 +29,7 @@ async def worker(stop, adapter):
             log.exception("Automatic scan could not finish.")
         try:
             await asyncio.to_thread(engine.tick, adapter)
+            await asyncio.to_thread(moving.tick)
         except Exception:
             log.error("Local mission worker could not access the demo store.")
         try:
@@ -102,7 +103,8 @@ def dashboard():
                              WHERE user_id=? AND type='message.created'
                              AND json_extract(payload, '$.provider') IS NOT NULL
                              ORDER BY event_id DESC LIMIT 1""", (store.USER,)).fetchone()
-        return dict(store.dashboard(db), savings_run=savings_activity.latest(db), last_chat_provider=last[0] if last else None, auto_scan=auto_mode.overview(db), photon_enabled=os.environ.get("RECOUP_PHOTON_ENABLED") == "1")
+        return dict(store.dashboard(db), move_plan=moving.latest(db), cancellation_frames=browser_activity.frames(db),
+                    demo_invitation=savings_activity.pending_invitation(db), savings_run=savings_activity.latest(db), last_chat_provider=last[0] if last else None, auto_scan=auto_mode.overview(db), photon_enabled=os.environ.get("RECOUP_PHOTON_ENABLED") == "1")
 
 
 @app.get("/missions", response_model=list[Mission])
@@ -167,11 +169,20 @@ def scan_view():
         return conversation.scan(db)
 
 
-@app.get("/transactions")
+@app.get("/browser/frames/{frame_id}")
+def browser_frame(frame_id: int):
+    with store.database() as db:
+        frame = db.execute("SELECT image FROM cancellation_frames WHERE id=?", (frame_id,)).fetchone()
+    if frame is None:
+        raise HTTPException(404, "Browser frame unavailable.")
+    return Response(frame[0], media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/transactions", response_model=list[Transaction])
 def transactions():
     with store.database() as db:
         rows = discovery.transactions(db, store.USER)
-        return [dict(row, simulation=True) for row in rows]
+        return [dict(row, simulation=True, example_vendor=vendors.example(row["merchant"])) for row in rows]
 
 
 @app.get("/auto-mode")

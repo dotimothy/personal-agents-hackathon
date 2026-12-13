@@ -26,7 +26,8 @@ import {
 import { AutoMode } from "./auto-mode";
 import { Inbox } from "./inbox";
 import { MyCards } from "./my-cards";
-import { SavingsActivity } from "./savings-activity";
+import { MerchantView } from "./merchant-view";
+import type { Transaction } from "../lib/contracts";
 import { Board } from "./board";
 import {
   request,
@@ -150,16 +151,7 @@ function MissionCard({
   );
 }
 export default function Page() {
-  const [transactions, setTransactions] = useState<
-    | {
-        source_id: string;
-        posted_on: string;
-        merchant: string;
-        amount_cents: number;
-        currency: string;
-      }[]
-    | null
-  >(null);
+  const [transactions, setTransactions] = useState<Transaction[] | null>(null);
   const [transactionError, setTransactionError] = useState("");
   const [view, setView] = useState("Game Board");
   const [data, setData] = useState<Dashboard | null>(null);
@@ -193,6 +185,7 @@ export default function Page() {
     }
   }, []);
   useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("view") === "transactions") setView("Transactions");
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
     const preference = () =>
       setReduced(
@@ -420,14 +413,16 @@ export default function Page() {
               />
             </div>
           )}
-          {view === "Game Board" && data && (
-            <SavingsActivity key={data.savings_run?.id ?? 0} run={data.savings_run}
-              disabled={busy || offline} start={() => void mutate("messages", { content: "Save me money" })} />
-          )}
           {view === "Game Board" && (
             <div className="columns">
-              <Board mission={mission} reduced={reduced} select={pickSpace} />
-              {actions}
+              <Board mission={data?.missions.find(item => item.mission_type === "cancel_subscription")}
+                data={data} disabled={busy || offline || !data} reduced={reduced} select={pickSpace}
+                start={() => mutate("messages", { content: "Save me money" })} />
+              <div className="board-sidebar">
+                <MerchantView frames={data?.cancellation_frames ?? []} active={mission?.status === "executing" ||
+                  data?.move_plan?.status === "executing" || data?.move_plan?.status === "enrolling"} />
+                {actions}
+              </div>
             </div>
           )}
           {view === "Game Board" && data?.auto_scan && (
@@ -486,6 +481,7 @@ export default function Page() {
           {view === "Transactions" && (
             <section className="panel ledger">
               <h2>Demo Transactions</h2>
+              <p className="vendor-note">Each synthetic merchant links to an example vendor in the same category.</p>
               {transactionError ? (
                 <p role="alert">{transactionError}</p>
               ) : transactions === null ? (
@@ -504,7 +500,9 @@ export default function Page() {
                       {transactions.map((t) => (
                         <tr key={t.source_id}>
                           <td>{t.posted_on}</td>
-                          <td>{t.merchant}</td>
+                          <td>{t.merchant}{t.example_vendor && <div><a className="vendor-link" href={t.example_vendor.url}
+                            target="_blank" rel="noopener noreferrer">{t.example_vendor.name}<ArrowUpRight size={13} aria-hidden="true" /></a></div>}
+                            {t.merchant === "Demo Fitness" && <button className="quiet" onClick={() => setView("Agent Missions")}>Review Membership</button>}</td>
                           <td>
                             {new Intl.NumberFormat("en-US", {
                               style: "currency",
@@ -628,7 +626,11 @@ export default function Page() {
                 <button className="quiet" onClick={() => {
                   setDialog("");
                   setView("Game Board");
-                  requestAnimationFrame(() => document.getElementById("live-savings-run")?.focus());
+                  requestAnimationFrame(() => {
+                      const panel = document.querySelector<HTMLDetailsElement>("#sponsor-details");
+                      if (panel) panel.open = true;
+                      document.getElementById("live-savings-run")?.focus();
+                    });
                 }}>Follow Live Run</button>
               )}
               <form

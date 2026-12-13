@@ -1,7 +1,7 @@
 """Read and operate the controlled Demo Fitness portal through Chromium."""
 
 import os
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from typing import TypedDict
 from urllib.parse import urlsplit
 
@@ -21,7 +21,7 @@ class TermsChanged(RuntimeError):
 
 
 @contextmanager
-def merchant_page():
+def merchant_page(entry="/gym"):
     port = int(os.getenv("RECOUP_MERCHANT_PORT", "8001"))
     if not 1 <= port <= 65535:
         raise ValueError("Invalid local gym portal port")
@@ -40,7 +40,7 @@ def merchant_page():
             context.route("**/*", local_only)
             page = context.new_page()
             page.set_default_timeout(5000)
-            response = page.goto(f"{origin}/gym")
+            response = page.goto(origin + entry)
             if not response or not response.ok:
                 raise RuntimeError("The simulated gym account is unavailable")
             yield page
@@ -72,15 +72,39 @@ def read_membership() -> Membership:
         return observed(page)
 
 
-def cancel_membership(*, expected_terms: dict | None = None) -> Membership:
+@contextmanager
+def action_page(entry):
+    from backend.integrations import notte_browser
+    from backend.integrations.credentials import provider_key
+
+    with ExitStack() as stack:
+        page = None
+        provider = "Local Chromium"
+        if os.getenv("RECOUP_PROVIDERS") == "1" and (key := provider_key("notte")):
+            try:
+                page = stack.enter_context(notte_browser.page(key, int(os.getenv("RECOUP_MERCHANT_PORT", "8001")), entry))
+                provider = "Notte"
+            except Exception:
+                # Only session setup can fall back. Never replay a merchant submission.
+                provider = "Local Chromium (Notte Unavailable)"
+        if page is None:
+            page = stack.enter_context(merchant_page(entry))
+        yield page, provider
+
+
+def cancel_membership(*, expected_terms: dict | None = None, on_page=None) -> Membership:
     approved = expected_terms if expected_terms is not None else {
         "fee_cents": 0, "monthly_price_cents": 5000, "effective_date": "2027-01-01",
     }
-    with merchant_page() as page:
+    with action_page("/gym") as (page, provider):
+        if on_page:
+            on_page(provider, "Membership", page)
         account = observed(page)
         if account["status"] == "cancelled":
             return account
         page.locator('a[href="/gym/review"]').click()
+        if on_page:
+            on_page(provider, "Cancellation Review", page)
         review = observed(page)
         material = ("fee_cents", "monthly_price_cents", "effective_date")
         if review["fee_cents"] != 0 or any(review[key] != approved.get(key) for key in material):
@@ -93,6 +117,8 @@ def cancel_membership(*, expected_terms: dict | None = None) -> Membership:
             raise RuntimeError("The local merchant could not confirm submission")
         # This observes the confirmation screen. The mission worker separately
         # calls read_membership() before recording a verified cancellation.
+        if on_page:
+            on_page(provider, "Merchant Response", page)
         return observed(page)
 
 
@@ -126,3 +152,28 @@ def read_catalog_offer():
         return offer, "Read public offer with Notte"
     except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError):
         return None, "Notte unavailable · local offer catalog"
+
+def order_query(order):
+    from urllib.parse import urlencode
+    return urlencode({key: order[key] for key in ("order", "address", "date", "services", "action")})
+
+
+def schedule_move(order, on_page):
+    with action_page("/move/review?" + order_query(order)) as (page, provider):
+        stage = "Cancellation" if order["action"] == "end" else "Enrollment"
+        on_page(provider, stage + " Review", page)
+        if page.locator("#order-state").get_attribute("data-order") != order["order"]:
+            raise TermsChanged("Unexpected move order")
+        for key in ("order", "address", "date", "services", "action"):
+            if page.locator(f'form input[name="{key}"]').input_value() != order[key]:
+                raise TermsChanged("Move terms changed")
+        with page.expect_response(lambda r: r.url.endswith("/move/submit")) as response:
+            page.get_by_role("button", name="Cancel Old Services" if order["action"] == "end" else "Enroll New Services").click()
+        if response.value.ok:
+            on_page(provider, stage + " Receipt", page)
+
+
+def verify_move(order):
+    with merchant_page("/move/status?" + order_query(order)) as page:
+        state = page.locator("#order-state")
+        return state.get_attribute("data-state") == "Scheduled" and state.get_attribute("data-order") == order["order"]

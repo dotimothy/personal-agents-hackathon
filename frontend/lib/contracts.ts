@@ -1,4 +1,5 @@
 export interface Mission {
+  updated_at: string;
   account_id: string | null;
   id: string;
   title: string;
@@ -43,7 +44,16 @@ export interface SavingsRun {
   savings_cents: number | null;
   steps: SavingsStep[];
 }
+export type DemoInvitation = "pending" | "sending" | "accepted" | "paused";
+export interface BrowserFrame { id: number; provider: string; stage: string; created_at: string }
+export interface Transaction {
+  source_id: string; posted_on: string; merchant: string; amount_cents: number; currency: string;
+  example_vendor: { name: string; url: string } | null;
+}
 export interface Dashboard {
+  move_plan: import("./move-state").MovePlan | null;
+  cancellation_frames: BrowserFrame[];
+  demo_invitation: DemoInvitation | null;
   savings_run: SavingsRun | null;
   last_chat_provider?: "openai" | "local" | null;
   auto_scan: ScanOverview;

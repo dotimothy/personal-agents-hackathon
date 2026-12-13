@@ -68,3 +68,16 @@ def latest(db):
         return None
     rows = db.execute("SELECT sponsor,status,detail,updated_at FROM savings_steps WHERE run_id=?", (run["id"],))
     return dict(run, steps=[dict(row) for row in rows])
+
+
+def pending_invitation(db):
+    latest = db.execute("""SELECT p.state,e.event_id FROM photon_replies p
+        JOIN events e ON e.user_id=? AND e.type='message.created'
+          AND json_extract(e.payload,'$.message_id')=p.reply_id
+        WHERE p.message_id LIKE 'demo-start:%' ORDER BY p.reply_id DESC LIMIT 1""", (store.USER,)).fetchone()
+    if not latest:
+        return None
+    response = db.execute("""SELECT 1 FROM events WHERE user_id=? AND event_id>? AND
+        (type IN ('savings.requested','move.requested') OR (type='savings.progress' AND json_extract(payload,'$.sponsor')='Photon'))
+        LIMIT 1""", (store.USER, latest["event_id"])).fetchone()
+    return None if response else latest["state"]

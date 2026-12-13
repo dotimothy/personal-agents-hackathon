@@ -33,6 +33,8 @@ def test_invitation_then_signed_reply_starts_run(tmp_path, monkeypatch):
         message = demo.transaction_message(list(demo.discovery.transactions(db, store.USER)))
     key = demo.enqueue(CONFIG, message)
     assert demo.enqueue(CONFIG, message) == key
+    with store.database() as db:
+        assert savings_activity.pending_invitation(db) == "pending"
     sent = []
     def capture(config, text, key):
         sent.append(text)
@@ -45,6 +47,7 @@ def test_invitation_then_signed_reply_starts_run(tmp_path, monkeypatch):
             assert f"{row['posted_on']} · {row['merchant']} · " in sent[0]
         assert "save me money" in sent[0]
         assert savings_activity.latest(db) is None
+        assert savings_activity.pending_invitation(db) == "accepted"
     body, headers = signed(event("Save me money"))
     monkeypatch.setattr(gateway.photon_config, "load_config", lambda: CONFIG)
     monkeypatch.setattr(protocol, "send_reply", capture)
@@ -53,6 +56,7 @@ def test_invitation_then_signed_reply_starts_run(tmp_path, monkeypatch):
     gateway.deliver_one(CONFIG, send=capture)
     with store.database() as db:
         run = savings_activity.latest(db)
+        assert savings_activity.pending_invitation(db) is None
         assert run["channel"] == "photon" and run["savings_cents"] == 24000
         assert not db.execute("SELECT 1 FROM approvals").fetchone()
 
@@ -82,3 +86,48 @@ def test_launcher_reuses_gateway_and_waits_for_captured_send(tmp_path, monkeypat
     assert len(sent) == 1 and sent[0].startswith("Your demo transactions\n2026-12-13")
     assert "[[LEDGER]]" not in sent[0]
     assert "Photon accepted" in capsys.readouterr().out
+
+
+def test_move_cancels_before_separate_enrollment_and_verifies(portal, tmp_path, monkeypatch):
+    from backend import moving, conversation, browser_activity
+    monkeypatch.setenv("RECOUP_DB_PATH", str(tmp_path / "move.sqlite3"))
+    monkeypatch.setenv("RECOUP_PROVIDERS", "0")
+    store.initialize()
+    def text(message, sender="fixture"):
+        with store.database(write=True) as db:
+            return conversation.respond(db, message, channel="photon", photon_identity=sender)["content"]
+    with portal():
+        text("I’m moving to San José")
+        moving.tick()
+        with store.database() as db:
+            plan = moving.latest(db)
+            code = db.execute("SELECT substr(id,1,8) FROM move_orders").fetchone()[0]
+        assert plan["checked"] == 28 and plan["status"] == "review"
+        assert {"Demo Internet", "River City Electric"} == {
+            s["merchant"] for s in plan["services"] if s["kind"] in {"internet","electricity"}}
+        assert "no matching" in text(f"Approve Move {code}", "other")
+        text(f"Enroll Move {code}")
+        with store.database() as db:
+            assert moving.latest(db)["status"] == "review"
+        text(f"Approve Move {code}")
+        schedule = moving.gym_browser.schedule_move
+        submissions = []
+        def interrupted(order, capture):
+            submissions.append(order["action"])
+            schedule(order, capture)
+            raise KeyboardInterrupt
+        with monkeypatch.context() as patch:
+            patch.setattr(moving.gym_browser, "schedule_move", interrupted)
+            with pytest.raises(KeyboardInterrupt):
+                moving.tick()
+            store.initialize()
+            moving.tick()
+        assert submissions == ["end"]
+        with store.database() as db:
+            assert moving.latest(db)["status"] == "old_cancelled"
+            assert [f["stage"] for f in browser_activity.frames(db)] == ["Cancellation Review","Cancellation Receipt"]
+        text(f"Enroll Move {code}")
+        moving.tick()
+        with store.database() as db:
+            assert moving.latest(db)["status"] == "completed"
+            assert len(browser_activity.frames(db)) == 4

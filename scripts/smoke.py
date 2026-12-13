@@ -137,6 +137,13 @@ def run(data, false_success, automatic=False):
                         return getComputedStyle(document.querySelector('h1')).fontFamily.includes('Roboto Variable')
                             && [...document.fonts].some(f => f.family.includes('Roboto Variable') && f.status === 'loaded');
                     }""")
+                    board = page.get_by_role("region", name="Game Board", exact=True)
+                    expect(board.locator("canvas")).to_have_count(1)
+                    expect(page.locator("canvas")).to_have_count(1)
+                    expect(board.locator(".board-flow")).to_contain_text("Savings Found")
+                    page.get_by_role("button", name="Transactions", exact=True).click()
+                    expect(page.get_by_role("link", name="Xfinity").first).to_have_attribute("href", "https://www.xfinity.com/")
+                    page.get_by_role("button", name="Game Board", exact=True).click()
                     before = get(base + "/api/dashboard")
                     assert before["estimated_annual_savings_cents"] == before["verified_recovery_cents"] == 0
                     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -161,6 +168,11 @@ def run(data, false_success, automatic=False):
                         time.sleep(0.25)
                     annual = 0 if false_success else 60000
                     expect(page.get_by_test_id("annual-savings")).to_have_text(f"${annual / 100:,.2f}", timeout=10000)
+                    viewer = page.get_by_role("region", name="Merchant Browser")
+                    expect(viewer).to_contain_text("Session ended")
+                    viewer.get_by_role("button", name="Cancellation Review").click()
+                    expect(viewer.locator("img")).to_have_attribute("alt", re.compile("cancellation review page"))
+                    page.wait_for_function("document.querySelector('.merchant-view img')?.naturalWidth > 0")
                     assert dashboard["estimated_annual_savings_cents"] == annual
                     assert dashboard["verified_recovery_cents"] == 0
                     evidence = get(base + f"/api/missions/{mission['id']}/evidence")

@@ -77,9 +77,11 @@ def deliver_one(config, send=None, now=None):
     prepare_one(binding)
     with store.database(write=True) as db:
         # Photon's deduplication guarantee lasts at least 24 hours. Leave a margin.
-        db.execute("""UPDATE photon_replies SET state='paused' WHERE binding=?
+        expired = db.execute("""UPDATE photon_replies SET state='paused' WHERE binding=?
                       AND state IN ('pending','sending') AND first_attempt<=?""",
-                   (binding, timestamp - 23 * 3600))
+                   (binding, timestamp - 23 * 3600)).rowcount
+        if expired:
+            store.event(db, "notification.updated", {"state": "paused"})
         row = db.execute("""
             SELECT p.*,m.content FROM photon_replies p JOIN messages m ON m.id=p.reply_id
             WHERE p.binding=? AND p.state IN ('pending','sending')
@@ -91,6 +93,8 @@ def deliver_one(config, send=None, now=None):
         db.execute("""UPDATE photon_replies SET state='sending', attempts=attempts+1,
                       next_attempt=?,first_attempt=COALESCE(first_attempt,?)
                       WHERE binding=? AND message_id=?""", (timestamp + 60, timestamp, *args))
+        if row["message_id"].startswith("demo-start:"):
+            store.event(db, "notification.updated", {"message_id": row["reply_id"], "state": "sending"})
     key = hashlib.sha256((binding + ":" + row["message_id"]).encode()).hexdigest()
     sender = send or photon_protocol.send_reply
     provider_id = None
@@ -106,7 +110,7 @@ def deliver_one(config, send=None, now=None):
         changed = db.execute("""UPDATE photon_replies SET state=?,provider_id=?,next_attempt=?
                       WHERE binding=? AND message_id=? AND attempts=?""",
                    (state, provider_id, retry_at, *args, row["attempts"] + 1)).rowcount
-        if changed and row["message_id"].startswith("auto-scan:"):
+        if changed and row["message_id"].startswith(("auto-scan:", "demo-start:")):
             store.event(db, "notification.updated", {"message_id": row["reply_id"], "state": state})
     return True
 

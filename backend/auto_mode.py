@@ -4,7 +4,7 @@ import os
 import time
 from datetime import UTC, datetime, timedelta
 
-from backend import deal_scan, discovery, engine, gym_browser, savings_activity, store
+from backend import browser_activity, deal_scan, discovery, engine, gym_browser, moving, savings_activity, store
 from backend.integrations import photon_gateway, scan_tracing, smol_scan
 
 SCAN_INTERVAL = timedelta(minutes=5)
@@ -15,6 +15,8 @@ MERCHANT = "Demo Fitness"
 
 def initialize(db):
     deal_scan.initialize(db)
+    moving.initialize(db)
+    browser_activity.initialize(db)
     savings_activity.initialize(db)
     photon_gateway.initialize(db)
     db.execute("""CREATE TABLE IF NOT EXISTS requested_scans (

@@ -80,3 +80,9 @@ Photon identifies linked inbound messages, OpenAI routes savings requests, smol 
 Live web and Photon turns use the OpenAI Responses API to compose replies from the account ledger, recent conversation, run evidence, gym terms, refund status and settings. The agent can request a one-time scan, surface membership terms, or compare a purchase using the wallet calculator. The authorization receipt and literal revision-bound approval remain in the workflow. Offline conversations retain the local adapter.
 
 Run `./demo.sh` to send all demo transactions via the verified linked Photon conversation. The invitation itself leaves savings scans idle. A participant’s reply starts the live Game Board workflow. See PHOTON.md for the preview and private recipient configuration.
+
+### One Board, Merchant Pages And Moving Day
+
+The Game Board starts with **Save Me Money**. The same board shows the Photon invitation, scanning, offer checks, retries, approval and merchant results. One terrain canvas tracks the explorer. Open **Live Run And Sponsor Evidence** for provider details. The **Merchant Browser** displays actual page captures as the worker navigates and retains them for review. Provider launches use an ephemeral Notte browser with the controlled portal; independent Chromium readback verifies outcomes.
+
+In the linked WhatsApp conversation, text **I’m moving to San José**. The worker checks all ledger entries in smol Machines, including variable utility bills. The move is effective today. The agent proposes the old home’s internet and electricity cancellations, with the reviewed fee and exact approval phrase. After confirmation from the independent merchant, it offers optional new enrollment in a separate message. Both changes use synthetic merchant accounts. Vendor links in Transactions open verified examples’ official sites.

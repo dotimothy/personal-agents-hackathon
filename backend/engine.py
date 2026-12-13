@@ -4,7 +4,7 @@ import json
 import time
 from datetime import UTC, datetime, timedelta
 
-from backend import store
+from backend import browser_activity, gym_browser, store
 from backend.models.contracts import GymTerms, Membership
 
 
@@ -92,9 +92,13 @@ def submit(adapter):
         expected = terms(member)
         # Commit intent before the first possible merchant write. Recovery only reads.
         db.execute("UPDATE mission SET attempt_count=attempt_count+1 WHERE id=?", (store.MISSION,))
+        browser_activity.begin(db)
         store.transition(db, "executing", "browser.started")
     try:
-        adapter.cancel_membership(expected_terms=expected)
+        if adapter is gym_browser:
+            adapter.cancel_membership(expected_terms=expected, on_page=browser_activity.capture)
+        else:
+            adapter.cancel_membership(expected_terms=expected)
     except Exception:
         with store.database(write=True) as db:
             store.event(db, "browser.uncertain", {"action": "cancel_subscription"})

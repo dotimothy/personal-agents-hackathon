@@ -143,3 +143,6 @@ def public_offer():
     fixture = Path(__file__).resolve().parents[1] / "data" / "auto_demo.json"
     offer = json.loads(fixture.read_text())["internet"]["offer"]
     return "<pre>" + escape(json.dumps(offer, indent=2)) + "</pre>"
+
+from mock_merchants import move
+move.install(app, database, signature)

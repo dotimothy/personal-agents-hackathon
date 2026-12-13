@@ -1,0 +1,33 @@
+.board-flow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border-left: 3px solid #8a9e60;
+  background: #f1f4e8;
+  border-radius: 5px;
+}
+.board-flow > div { flex: 1 1 210px; }
+.board-flow p, .ledger .vendor-note { color: var(--muted); font-size: 13px; }
+.board-flow button { white-space: nowrap; }
+.ledger .vendor-note { margin: 4px 0 12px; }
+.vendor-link { display: inline-flex; align-items: center; gap: 3px; color: var(--green); text-decoration: underline; text-underline-offset: 3px; }
+.merchant-view { background: var(--white); border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-top: 12px; }
+.merchant-view p { color: var(--muted); font-size: 13px; }
+.merchant-view img { width: 100%; height: auto; display: block; margin: 8px 0; border: 1px solid var(--line); }
+.frame-controls { display: flex; flex-wrap: wrap; gap: 6px; }
+.frame-controls button[aria-pressed=true] { background: #dfebd9; }
+.board-details { margin-top: 12px; }
+.board-details summary { cursor: pointer; color: var(--green); font-weight: 650; }
+.board-details .savings-activity { border: 0; margin: 0; padding: 10px 0 0; }
+.meadow canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.meadow .board-caption { position: absolute; bottom: 5%; padding: 2px 7px; border-radius: 8px; background: #f6f7e4e8; font-size: clamp(13px, 1.8vw, 24px); letter-spacing: -.03em; }
+
+.board-sidebar { display: grid; align-content: start; gap: 12px; min-width: 0; }
+.board-sidebar .merchant-view { margin-top: 0; }
+
+.run-next-check { margin-top: 8px; }
+.run-metrics div { display: flex; gap: 8px; color: var(--muted); font-size: 12px; }

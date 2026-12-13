@@ -6,7 +6,7 @@ import os
 import re
 from datetime import date
 
-from backend import auto_mode, card_chat, card_quotes, deal_scan, discovery, engine, savings_activity, store
+from backend import auto_mode, card_chat, card_quotes, deal_scan, discovery, engine, moving, savings_activity, store
 from backend.integrations import local_mail, openai_chat
 
 DECISION = re.compile(r"(Approve|Reject) Gym ([1-9][0-9]{0,17})", re.IGNORECASE)
@@ -142,6 +142,7 @@ def savings_workflow(db, binding, model_used=False):
         else:
             savings_activity.analysis(db, run_id, recurring, "Local analysis")
             savings_activity.finish(db, run_id, result["deals"], "Local offer catalog", None)
+    store.event(db, "savings.requested", {"channel": "photon" if binding else "web"})
     if providers and result["deals"]:
         findings[0] += " I’m checking the current offer. The result will appear on your board."
     return "\n\n".join(findings), prompt
@@ -233,7 +234,7 @@ def decide(db, binding, match):
 
 def route_message(content, channel="web"):
     # Only the user's verbatim decision can consume a consent prompt.
-    if DECISION.fullmatch(content.strip()):
+    if DECISION.fullmatch(content.strip()) or moving.DECIDE.fullmatch(content.strip()):
         return None
     return openai_chat.route(content, channel)
 
@@ -253,7 +254,12 @@ def respond(db, content, *, channel="web", photon_identity=None, route=None):
     prompt = None
     reply_id = None
     decision = DECISION.fullmatch(content)
-    if binding and decision:
+    move_reply = moving.message(db, content, photon_identity if binding else "web",
+                                intent=(route.intent == "moving" if route else bool(moving.REQUEST.search(content))
+                                        and not re.search(r"\b(?:not|never|if)\b", content, re.I)))
+    if move_reply is not None:
+        text = move_reply
+    elif binding and decision:
         result = decide(db, binding, decision)
         if result:
             reply_id = result["id"]
