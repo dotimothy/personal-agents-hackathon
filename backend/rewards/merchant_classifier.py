@@ -3,6 +3,9 @@ MERCHANT_CATEGORIES = {
     "demo electronics": "electronics",
     "demo fitness": "fitness",
     "demo internet": "utilities",
+    "neighborhood market": "groceries",
+    "oak street diner": "dining",
+    "maple street cafe": "dining",
 }
 
 

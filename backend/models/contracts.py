@@ -76,6 +76,7 @@ class RecurringCharge(BaseModel):
 class ScanOverview(BaseModel):
     enabled: bool
     last_scan_at: str | None
+    smol: str
     notte: str
     photon: str
     traceroot: str
@@ -84,6 +85,7 @@ class ScanOverview(BaseModel):
 
 
 class Dashboard(BaseModel):
+    last_chat_provider: str | None = None
     auto_scan: ScanOverview
     photon_enabled: bool = False
     verified_recovery_cents: int
@@ -93,6 +95,12 @@ class Dashboard(BaseModel):
     rewards_earned_cents: int
     additional_rewards_earned_cents: int
     missions: list[Mission]
+
+
+class CashBackBreakdown(BaseModel):
+    base_rate_bps: int
+    category_rate_bps: int
+    category_spend_cents: int
 
 
 class CardInput(BaseModel):

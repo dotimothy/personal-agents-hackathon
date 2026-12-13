@@ -2,10 +2,12 @@
 
 import hashlib
 import json
+import os
 import re
+from datetime import date
 
-from backend import auto_mode, card_chat, engine, store
-from backend.integrations import local_mail
+from backend import auto_mode, card_chat, deal_scan, discovery, engine, store
+from backend.integrations import local_mail, openai_chat
 
 DECISION = re.compile(r"(Approve|Reject) Gym ([1-9][0-9]{0,17})", re.IGNORECASE)
 GYM_STATUS = re.compile(
@@ -84,11 +86,76 @@ def gym_progress(item):
     return text
 
 
-def answer(db, content, binding):
+SAVINGS_REQUEST = re.compile(
+    r"\b(?:save (?:me |us )?(?:some )?money|cut (?:my |our )?(?:bills|spending|costs)|"
+    r"(?:find|look for) (?:me |us )?(?:some )?(?:savings|ways to save)|"
+    r"where can (?:i|we) save|help (?:me|us) save)\b"
+)
+TRANSACTION_REQUEST = re.compile(r"\b(?:transactions?|transcations?|transations?|recent (?:charges|purchases))\b")
+
+
+def transaction_reply(db):
+    rows = list(discovery.transactions(db, store.USER, limit=5))
+    if not rows:
+        return "Your transaction history is empty."
+    lines = ["Your latest transactions:"]
+    for row in rows:
+        day = date.fromisoformat(row["posted_on"])
+        amount = card_chat.money(row["amount_cents"])
+        if row["currency"] != "USD":
+            amount = f"{row['currency']} {amount.replace('$', '')}"
+        lines.append(f"{day:%b} {day.day} · {row['merchant']} · {amount}")
+    return "\n".join(lines) + "\n\nReply “save me money” to check these bills for savings."
+
+
+def savings_workflow(db, binding):
+    recurring = discovery.recurring_charges(db, store.USER, deal_scan.DEMO_DATE)
+    result = deal_scan.scan(db, store.USER, subscriptions=recurring)
+    findings = []
+    for deal in result["deals"]:
+        findings.append(f"{deal['merchant']} offers the same service for "
+                        f"{card_chat.money(deal['offer_monthly_cents'])}/month. "
+                        f"Switching could save {card_chat.money(deal['estimated_annual_savings_cents'])} a year.")
+    usage = result["usage"]
+    mission = store.mission(db)
+    prompt = None
+    if (usage["eligible"] and any(s["merchant"] == usage["merchant"] for s in recurring)
+            and mission["status"] in {"discovered", "researching", "awaiting_approval"}):
+        proposal, prompt = gym_reply(db, binding)
+        findings.append(f"Your last gym visit was {usage['unused_days']} days ago. {proposal}")
+    if not findings:
+        findings.append("I checked your recurring payments and found no new savings opportunity."
+                        if recurring else "I couldn’t find a recurring monthly charge in your transactions.")
+    db.execute("UPDATE auto_settings SET last_scan_at=? WHERE user_id=?", (store.now(), store.USER))
+    store.event(db, "savings.scanned", dict(deals_found=len(result["deals"]), subscriptions=recurring,
+                                            notte="Local offer catalog", notice=findings[0]))
+    if os.getenv("RECOUP_PROVIDERS") == "1":
+        if result["deals"]:
+            findings[0] += " I’m checking the current offer. The result will appear on your board."
+        db.execute("INSERT OR IGNORE INTO requested_scans(user_id,requested_at) VALUES(?,?)", (store.USER, store.now()))
+    return "\n\n".join(findings), prompt
+
+
+def answer(db, content, binding, route=None):
+    if route:
+        if route.intent == "conversation" and route.reply.strip():
+            return route.reply.strip(), None
+        if route.intent == "card" and route.reply.strip():
+            content = route.reply.strip()
+        else:
+            content = {
+                "transactions": "What are my transactions?", "savings_scan": "Save me money",
+                "savings_total": "How much have I saved?", "gym_terms": "Check my gym membership",
+                "gym_status": "Gym status", "refund": "Refund status", "auto_mode": "Auto mode",
+            }.get(route.intent, content)
     card_response = card_chat.reply(db, store.USER, content, compact=bool(binding))
     if card_response is not None:
         return card_response, None
     words = content.lower()
+    if SAVINGS_REQUEST.search(words) and not re.search(r"\b(?:don’t|don't|do not|stop|never)\b", words):
+        return savings_workflow(db, binding)
+    if TRANSACTION_REQUEST.search(words):
+        return transaction_reply(db), None
     if re.search(r"\b(auto[- ]?mode|better deals?|cheaper (?:internet|plans?))\b", words):
         settings = auto_mode.state(db)
         if not settings["enabled"]:
@@ -139,7 +206,14 @@ def decide(db, binding, match):
     return db.execute("SELECT id, role, content FROM messages WHERE role='assistant' ORDER BY id DESC LIMIT 1").fetchone()
 
 
-def respond(db, content, *, channel="web", photon_identity=None):
+def route_message(content):
+    # Only the user's verbatim decision can consume a consent prompt.
+    if re.match(r"^(approve|reject)\b", content.strip(), re.IGNORECASE):
+        return None
+    return openai_chat.route(content)
+
+
+def respond(db, content, *, channel="web", photon_identity=None, route=None):
     """The caller owns the write transaction and authenticates the Photon identity."""
     if channel not in {"web", "photon"}:
         raise ValueError("Unknown message channel.")
@@ -165,7 +239,7 @@ def respond(db, content, *, channel="web", photon_identity=None):
         text = ("Ask for the gym membership terms and use the exact decision shown." if binding else
                 "Use the approval controls on the gym mission to confirm or decline.")
     else:
-        text, prompt = answer(db, content, binding)
+        text, prompt = answer(db, content, binding, route)
     if reply_id is None:
         reply_id = store.message(db, "assistant", text)
     if prompt:
@@ -173,5 +247,6 @@ def respond(db, content, *, channel="web", photon_identity=None):
             ON CONFLICT(binding) DO UPDATE SET revision=excluded.revision, scope=excluded.scope,
             message_id=excluded.message_id, expires_at=excluded.expires_at""",
             (binding, prompt["revision"], scope(prompt), reply_id))
-    store.event(db, "message.created", {"message_id": reply_id, "channel": channel})
+    store.event(db, "message.created", {"message_id": reply_id, "channel": channel,
+                                       "provider": "openai" if route else "local"})
     return {"id": reply_id, "role": "assistant", "content": text}

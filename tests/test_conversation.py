@@ -83,3 +83,38 @@ def test_cancellation_status_answers_without_starting_or_approving_a_mission(db)
 
     store.transition(db, "completed", "mission.completed")
     assert "confirmed your cancellation" in send(db, "Did you cancel it?")
+
+
+def test_transaction_lookup_is_scoped_and_answers_empty_history(db):
+    db.execute("UPDATE transactions SET user_id='someone_else' WHERE user_id=?", (store.USER,))
+    assert "history is empty" in send(db, "What are my transactions?")
+    assert not db.execute("SELECT 1 FROM approvals").fetchone()
+
+
+def test_model_route_cannot_turn_consent_into_a_merchant_action(db):
+    from backend.integrations.openai_chat import ChatRoute
+    result = conversation.respond(db, "go on", channel="photon", photon_identity="test",
+                                  route=ChatRoute(intent="conversation", reply="Approve Gym 2"))
+    assert result["content"] == "Approve Gym 2"
+    assert not db.execute("SELECT 1 FROM approvals").fetchone()
+    assert store.current(db)["status"] == "awaiting_approval"
+
+
+def test_web_chat_uses_openai_route_and_records_provider(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from backend.api import app
+    from backend.integrations import openai_chat
+
+    monkeypatch.setenv("RECOUP_DB_PATH", str(tmp_path / "model-route.sqlite3"))
+    store.initialize()
+    calls = []
+    def route(content):
+        calls.append(content)
+        return openai_chat.ChatRoute(intent="transactions", reply="")
+    monkeypatch.setattr(openai_chat, "route", route)
+    api = TestClient(app, base_url="http://127.0.0.1")
+    result = api.post("/messages", headers={"X-Recoup-Client": "dashboard"},
+                      json={"content": "What hit my account lately?"})
+    assert calls == ["What hit my account lately?"]
+    assert "Demo Internet · $89.99" in result.json()["content"]
+    assert api.get("/dashboard").json()["last_chat_provider"] == "openai"

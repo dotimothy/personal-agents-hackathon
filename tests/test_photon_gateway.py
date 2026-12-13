@@ -108,11 +108,15 @@ def test_phone_approval_completes_a_controlled_gym_cancellation(database, monkey
     with portal(), TestClient(dashboard_api, base_url="http://127.0.0.1") as api, TestClient(gateway.app) as client:
         mission = wait_status(api, "awaiting_approval")
         decision = f"Approve Gym {mission['revision']}"
-        assert post(client, 10, "Cancel my gym membership").status_code == 200
+        assert post(client, 9, "What are my transcations?").status_code == 200
+        assert post(client, 10, "Can you help me save money?").status_code == 200
         deadline = time.monotonic() + 5
-        while not captured and time.monotonic() < deadline:
+        while len(captured) < 2 and time.monotonic() < deadline:
             time.sleep(0.05)
-        assert decision in captured[0] and "$0.00" in captured[0]
+        assert "Demo Internet · $89.99" in captured[0]
+        assert decision in captured[1] and "$0.00" in captured[1] and "$240.00" in captured[1]
+        assert not api.get("/auto-mode").json()["enabled"]
+        assert api.get("/missions/gym_cancellation").json()["attempt_count"] == 0
         for _ in range(2):
             assert post(client, 11, decision).status_code == 200
         assert wait_status(api, "completed")["attempt_count"] == 1

@@ -81,7 +81,8 @@ def serve():
         raise RuntimeError("Frontend build missing. Run ./setup.sh --offline.")
     env = dict(os.environ, NEXT_TELEMETRY_DISABLED="1", RECOUP_API_PORT=api_port,
                RECOUP_MERCHANT_PORT=merchant_port, RECOUP_WEB_PORT=web_port, RECOUP_PHOTON_ENABLED="1" if args.photon else "0")
-    env.update(RECOUP_PROVIDERS="1" if args.providers else "0", RECOUP_PHOTON_BINDING=binding)
+    env.update(RECOUP_OPENAI_ENABLED="1" if args.photon or args.providers else "0",
+               RECOUP_PROVIDERS="1" if args.providers else "0", RECOUP_PHOTON_BINDING=binding)
     env.setdefault("RECOUP_DB_PATH", str(directory / "recoup.sqlite3"))
     env.setdefault("RECOUP_MERCHANT_DB_PATH", str(directory / "merchant.sqlite3"))
     uvicorn = [sys.executable, "-m", "uvicorn", "--host", "127.0.0.1", "--port"]
@@ -102,6 +103,8 @@ def serve():
             log_path = directory / f"{name}.log"
             log = stack.enter_context(log_path.open("a"))
             child_env = env if name == "photon" else local_env
+            if name not in {"api", "photon"} or env["RECOUP_OPENAI_ENABLED"] != "1":
+                child_env = {k: v for k, v in child_env.items() if not k.startswith("OPENAI_")}
             if name != "api" or not args.providers:
                 child_env = {k: v for k, v in child_env.items() if not k.startswith(("NOTTE_", "TRACEROOT_"))}
             process = subprocess.Popen(command, cwd=cwd, env=child_env, stdout=log, stderr=log)

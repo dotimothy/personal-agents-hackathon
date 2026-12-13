@@ -1,10 +1,11 @@
 """Opt-in local scans and narrowly scoped, revocable gym cancellation authority."""
 import json
 import os
+import time
 from datetime import UTC, datetime, timedelta
 
 from backend import deal_scan, discovery, engine, gym_browser, store
-from backend.integrations import photon_gateway, scan_tracing
+from backend.integrations import photon_gateway, scan_tracing, smol_scan
 
 SCAN_INTERVAL = timedelta(minutes=5)
 PERMISSION_LIFETIME = timedelta(hours=24)
@@ -15,6 +16,9 @@ MERCHANT = "Demo Fitness"
 def initialize(db):
     deal_scan.initialize(db)
     photon_gateway.initialize(db)
+    db.execute("""CREATE TABLE IF NOT EXISTS requested_scans (
+        user_id TEXT PRIMARY KEY, requested_at TEXT NOT NULL, leased_until INTEGER NOT NULL DEFAULT 0
+    )""")
     db.execute("""CREATE TABLE IF NOT EXISTS auto_permissions (
         id INTEGER PRIMARY KEY, user_id TEXT NOT NULL, mission_id TEXT NOT NULL,
         account TEXT NOT NULL, merchant TEXT NOT NULL, action TEXT NOT NULL,
@@ -180,7 +184,7 @@ def notify(db, finding_id, summary):
 
 
 def overview(db):
-    row = db.execute("""SELECT payload FROM events WHERE user_id=? AND type='auto_mode.scanned'
+    row = db.execute("""SELECT payload FROM events WHERE user_id=? AND type IN ('auto_mode.scanned','savings.scanned')
                         ORDER BY event_id DESC LIMIT 1""", (store.USER,)).fetchone()
     last = json.loads(row[0]) if row else {}
     settings = _settings(db)
@@ -191,18 +195,26 @@ def overview(db):
                                  ORDER BY reply_id DESC LIMIT 1""", (binding,)).fetchone()
         photon = f"Last notification {delivery[0]}" if delivery else "Linked · awaiting notification"
     return dict(enabled=bool(settings["enabled"]), last_scan_at=settings["last_scan_at"],
+                smol=last.get("smol", "Awaiting Scan" if not row else "Local Analysis"),
                 notte=last.get("notte", "Awaiting offer check"), photon=photon,
                 traceroot=last.get("trace_id") or ("Local scan event" if row else "Awaiting first scan"),
                 subscriptions=last.get("subscriptions", []), latest_notice=last.get("notice"))
 
 
 def tick(run_scan=None):
-    # The common (off / not due) case takes only a read lock. The transaction
-    # below rechecks eligibility, so racing processes cannot perform two scans.
     with store.database() as db:
+        manual = db.execute("SELECT leased_until FROM requested_scans WHERE user_id=?", (store.USER,)).fetchone()
         settings = _settings(db)
-        if not settings["enabled"] or settings["next_scan_at"] > store.now():
-            return False
+        scheduled = settings["enabled"] and settings["next_scan_at"] <= store.now()
+    if manual and manual[0] <= time.time():
+        lease = int(time.time()) + 90
+        with store.database(write=True) as db:
+            claimed = db.execute("""UPDATE requested_scans SET leased_until=? WHERE user_id=? AND leased_until<=?""",
+                                 (lease, store.USER, int(time.time()))).rowcount
+        if claimed:
+            return (run_scan or finish_scan)(None, lease)
+    if not scheduled:
+        return False
     with store.database(write=True) as db:
         settings = _settings(db)
         stamp = datetime.now(UTC)
@@ -215,20 +227,35 @@ def tick(run_scan=None):
 
 
 def finish_scan(revision, next_due):
+    with store.database() as db:
+        rows = discovery.charge_rows(db, store.USER, deal_scan.DEMO_DATE)
+    subscriptions, executor = smol_scan.analyze(rows, deal_scan.DEMO_DATE)
     offer, notte = gym_browser.read_catalog_offer()
     with store.database(write=True) as db:
         settings = _settings(db)
-        if not settings["enabled"] or settings["revision"] != revision or settings["next_scan_at"] != next_due:
+        manual = revision is None
+        if manual:
+            claimed = db.execute("DELETE FROM requested_scans WHERE user_id=? AND leased_until=?",
+                                 (store.USER, next_due)).rowcount
+            if not claimed:
+                return False
+        elif not settings["enabled"] or settings["revision"] != revision or settings["next_scan_at"] != next_due:
             return False
-        subscriptions = discovery.recurring_charges(db, store.USER, deal_scan.DEMO_DATE)
         result = deal_scan.scan(db, store.USER, offer, subscriptions)
         deals = result["deals"]
+        db.execute("UPDATE auto_settings SET last_scan_at=? WHERE user_id=?", (store.now(), store.USER))
+        if manual:
+            summary = ("No comparable lower-priced plan was found." if not deals else
+                       f"{deals[0]['merchant']}: potential annual savings of "
+                       f"${deals[0]['estimated_annual_savings_cents']/100:.2f}.")
+            store.event(db, "savings.scanned", dict(deals_found=len(deals), subscriptions=subscriptions,
+                        smol=executor, notte=notte, trace_id=scan_tracing.current_id(), notice=summary))
+            return True
         others = [sub for sub in subscriptions if all(sub["merchant"] != d["merchant"] for d in deals)]
         if others:
             items = ", ".join(f"{s['merchant']} (${s['monthly_cents']/100:.2f}/month)" for s in others)
             notify(db, "recurring-payments", "I found recurring payments to review: " + items + ".")
         _notify_deals(db, deals)
-        db.execute("UPDATE auto_settings SET last_scan_at=? WHERE user_id=?", (store.now(), store.USER))
         permission = _permission(db, settings)
         mission = store.current(db)
         usage = result["usage"]
@@ -242,5 +269,5 @@ def finish_scan(revision, next_due):
                              WHERE e.user_id=? AND json_extract(e.payload,'$.finding_id') IS NOT NULL
                              ORDER BY m.id DESC LIMIT 1""", (store.USER,)).fetchone()
         store.event(db, "auto_mode.scanned", dict(deals_found=len(deals), subscriptions=subscriptions,
-                    notte=notte, trace_id=scan_tracing.current_id(), notice=notice[0] if notice else None))
+                    smol=executor, notte=notte, trace_id=scan_tracing.current_id(), notice=notice[0] if notice else None))
         return True

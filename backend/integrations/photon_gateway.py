@@ -30,6 +30,11 @@ def initialize(db):
             PRIMARY KEY(binding,message_id), UNIQUE(binding,event_id)
         )
     """)
+    db.execute("""CREATE TABLE IF NOT EXISTS photon_incoming (
+        binding TEXT NOT NULL, message_id TEXT NOT NULL, content TEXT NOT NULL,
+        leased_until INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(binding,message_id),
+        FOREIGN KEY(binding,message_id) REFERENCES photon_replies(binding,message_id)
+    )""")
 
 
 def receive(config, event):
@@ -41,15 +46,34 @@ def receive(config, event):
         """, (binding, event["event_id"], event["message_id"])).rowcount
         if not inserted:
             return
-        reply = conversation.respond(db, event["content"], channel="photon", photon_identity=binding)
-        db.execute("UPDATE photon_replies SET reply_id=? WHERE binding=? AND message_id=?",
-                   (reply["id"], binding, event["message_id"]))
+        db.execute("INSERT INTO photon_incoming(binding,message_id,content) VALUES(?,?,?)",
+                   (binding, event["message_id"], event["content"]))
+
+
+def prepare_one(binding):
+    with store.database(write=True) as db:
+        row = db.execute("""SELECT * FROM photon_incoming WHERE binding=? ORDER BY rowid LIMIT 1""",
+                         (binding,)).fetchone()
+        if not row or row["leased_until"] > time.time():
+            return
+        lease = int(time.time()) + 45
+        args = (binding, row["message_id"])
+        db.execute("UPDATE photon_incoming SET leased_until=? WHERE binding=? AND message_id=?", (lease, *args))
+    route = conversation.route_message(row["content"])
+    with store.database(write=True) as db:
+        claimed = db.execute("DELETE FROM photon_incoming WHERE binding=? AND message_id=? AND leased_until=?",
+                             (*args, lease)).rowcount
+        if claimed:
+            reply = conversation.respond(db, row["content"], channel="photon", photon_identity=binding, route=route)
+            db.execute("UPDATE photon_replies SET reply_id=? WHERE binding=? AND message_id=?",
+                       (reply["id"], *args))
 
 
 def deliver_one(config, send=None, now=None):
     """Lease an outbound reply before sending; retry with the original provider key."""
     timestamp = int(time.time()) if now is None else now
     binding = identity(config)
+    prepare_one(binding)
     with store.database(write=True) as db:
         # Photon's deduplication guarantee lasts at least 24 hours. Leave a margin.
         db.execute("""UPDATE photon_replies SET state='paused' WHERE binding=?

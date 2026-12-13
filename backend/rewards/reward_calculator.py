@@ -1,6 +1,8 @@
 """One fixed cash-back estimate, rounded once after applying eligible spend."""
 from datetime import date
 
+from backend.models.contracts import CashBackBreakdown
+
 
 def _known_int(value):
     return type(value) is int and value >= 0
@@ -67,6 +69,8 @@ def calculate(card, amount_cents, category, today: date):
     if not assumptions:
         assumptions.append("Uses the configured fictional cash-back rate, fees and interest.")
     return dict(card_id=card["id"], alias=card["alias"], gross_reward_cents=gross,
+                rate_breakdown=CashBackBreakdown(base_rate_bps=base, category_rate_bps=bonus,
+                                                 category_spend_cents=eligible if bonus != base else 0).model_dump(),
                 fees_cents=fee or 0, interest_cents=interest or 0, net_reward_cents=net,
                 conditional=conditional, assumptions=assumptions,
                 rules_version=card["rules_version"], as_of=card["as_of"])

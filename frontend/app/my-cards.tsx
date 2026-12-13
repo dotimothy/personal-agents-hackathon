@@ -10,6 +10,8 @@ import {
 } from "../lib/contracts";
 import "./wallet.css";
 
+const percent = (bps: number) => `${bps / 100}%`;
+
 function QuoteResult({ quote }: { quote: CardQuote }) {
   const best = quote.ranked_cards.find((c) => c.card_id === quote.best_card_id);
   const baseline = quote.ranked_cards.find(
@@ -30,7 +32,7 @@ function QuoteResult({ quote }: { quote: CardQuote }) {
         </div>
       </div>
       <p className="wallet-note">
-        Estimate for a {money(quote.amount_cents)} planned purchase, compared
+        Estimate for {money(quote.amount_cents)} · {quote.category ? label(quote.category) : "Unknown Category"}, compared
         with {baseline?.alias ?? "your default card"}. Fictional rates as of{" "}
         {quote.as_of}.
       </p>
@@ -58,6 +60,16 @@ function QuoteResult({ quote }: { quote: CardQuote }) {
                 </span>
                 <b>{money(c.net_reward_cents)}</b>
               </summary>
+              {c.rate_breakdown && (
+                <p className="wallet-note">
+                  {c.rate_breakdown.category_spend_cents > 0 && (
+                    <>{percent(c.rate_breakdown.category_rate_bps)} on {money(c.rate_breakdown.category_spend_cents)} in {quote.category}. </>
+                  )}
+                  {quote.amount_cents > c.rate_breakdown.category_spend_cents && (
+                    <>{percent(c.rate_breakdown.base_rate_bps)} base cash back on {money(quote.amount_cents - c.rate_breakdown.category_spend_cents)}.</>
+                  )}
+                </p>
+              )}
               <dl className="terms">
                 <div>
                   <dt>Gross Reward</dt>
@@ -137,7 +149,7 @@ export function MyCards({
   const products = wallet?.products ?? [];
 
   const quote =
-    wallet?.history.find((q) => q.id === selectedId) ?? wallet?.history[0];
+    wallet?.history.find((q) => q.id === selectedId);
   function edit(card?: WalletCard) {
     setRemoveId("");
     setError("");
@@ -309,7 +321,7 @@ export function MyCards({
                 inputMode="decimal"
                 value={amount}
                 maxLength={12}
-                onChange={(e) => setAmount(e.target.value)}
+                onChange={(e) => { setAmount(e.target.value); setSelectedId(""); }}
                 required
               />
             </label>
@@ -317,10 +329,10 @@ export function MyCards({
               Purchase Category
               <select
                 value={category}
-                onChange={(e) => setCategory(e.target.value)}
+                onChange={(e) => { setCategory(e.target.value); setSelectedId(""); }}
               >
                 <option value="">Unknown</option>
-                {["electronics", "groceries", "dining", "travel", "other"].map(
+                {["electronics", "groceries", "dining", "travel", "gas", "other"].map(
                   (c) => (
                     <option key={c} value={c}>
                       {label(c)}
@@ -360,10 +372,8 @@ export function MyCards({
                   <div className="card-info">
                     <h3>{c.alias}</h3>
                     <small>
-                      {c.base_rate_bps / 100}% Cash Back
-                      {c.is_default ? " · Default Card" : ""}
+                      {c.is_default ? "Default Card · " : ""}Rules As Of {c.as_of}
                     </small>
-                    <small>Rules As Of {c.as_of}</small>
                   </div>
                   <button
                     aria-label={"Edit " + c.alias}
@@ -383,6 +393,15 @@ export function MyCards({
                     <Trash2 size={15} />
                   </button>
                 </div>
+                <dl className="cashback-rates" aria-label={`Cash Back Rates For ${c.alias}`}>
+                  {Object.entries(c.category_rates_bps).map(([category, rate]) => (
+                    <div key={category}><dt>{label(category)}</dt><dd>{percent(rate)}</dd></div>
+                  ))}
+                  <div>
+                    <dt>{Object.keys(c.category_rates_bps).length ? "All Other Purchases" : "All Purchases"}</dt>
+                    <dd>{percent(c.base_rate_bps)}</dd>
+                  </div>
+                </dl>
                 {editor === c.id && editorForm}
                 {removeId === c.id && (
                   <div className="card-editor">
@@ -432,14 +451,18 @@ export function MyCards({
               <li key={q.id}>
                 <button
                   className={q.id === quote?.id ? "selected" : ""}
-                  onClick={() => setSelectedId(q.id)}
+                  onClick={() => {
+                    setAmount((q.amount_cents / 100).toFixed(2));
+                    setCategory(q.category ?? "");
+                    setSelectedId(q.id);
+                  }}
                 >
                   <span>
                     {
                       q.ranked_cards.find((c) => c.card_id === q.best_card_id)
                         ?.alias
                     }{" "}
-                    · {money(q.amount_cents)} Purchase
+                    · {money(q.amount_cents)} · {q.category ? label(q.category) : "Unknown Category"}
                   </span>
                   <small>
                     {money(q.incremental_reward_cents)} Potential Extra Rewards

@@ -26,6 +26,11 @@ def import_demo_transactions(db, user_id):
             """, dict(charge, user_id=user_id, amount_cents=int(charge["amount_cents"])))
 
 
+def transactions(db, user_id, limit=-1):
+    return db.execute("""SELECT * FROM transactions WHERE user_id=?
+                         ORDER BY posted_on DESC, source_id DESC LIMIT ?""", (user_id, limit))
+
+
 def gym_recurrence(db, user_id):
     charges = db.execute("""
         SELECT source_id, posted_on, amount_cents FROM transactions
@@ -39,13 +44,20 @@ def gym_recurrence(db, user_id):
     return list(reversed(charges)) if all(27 <= days <= 32 for days in intervals) else []
 
 
-def recurring_charges(db, user_id, as_of):
-    """Find recent monthly charges within one account and currency."""
-    rows = db.execute("""
+def charge_rows(db, user_id, as_of):
+    return [tuple(row) for row in db.execute("""
         SELECT account_id, merchant, amount_cents, posted_on FROM transactions
         WHERE user_id=? AND currency='USD' AND amount_cents>0 AND posted_on BETWEEN date(?, '-100 days') AND ?
         ORDER BY account_id, merchant, posted_on DESC, source_id DESC
-    """, (user_id, as_of.isoformat(), as_of.isoformat()))
+    """, (user_id, as_of.isoformat(), as_of.isoformat()))]
+
+
+def recurring_charges(db, user_id, as_of):
+    return monthly_payments(charge_rows(db, user_id, as_of), as_of)
+
+
+def monthly_payments(rows, as_of):
+    """Rows are ordered by account, merchant and latest posting first."""
     groups = {}
     for account, merchant, cents, posted in rows:
         groups.setdefault((account, merchant), []).append((cents, date.fromisoformat(posted)))
@@ -59,3 +71,11 @@ def recurring_charges(db, user_id, as_of):
         if all(27 <= (a[1] - b[1]).days <= 32 for a, b in zip(recent, recent[1:])):
             result.append(dict(account_id=account, merchant=merchant, monthly_cents=recent[0][0]))
     return result
+
+
+if __name__ == "__main__":
+    import json
+    import sys
+
+    payload = json.loads(Path(sys.argv[1]).read_text())
+    print(json.dumps(monthly_payments(payload["rows"], date.fromisoformat(payload["as_of"]))))

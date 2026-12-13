@@ -43,7 +43,7 @@ def check_design_labels(page):
     })""")
     for text in labels:
         for word in re.findall(r"[A-Za-z]+(?:['’][A-Za-z]+)*", text):
-            assert any(char.isupper() for char in word), f"Expected title case in interface label {text.strip()!r}"
+            assert word == "smol" or any(char.isupper() for char in word), f"Expected title case in interface label {text.strip()!r}"
 
 
 def exercise_auto(page, base):
@@ -117,6 +117,14 @@ def run(data, false_success, automatic=False):
                     approve = page.get_by_role("button", name="Approve Cancellation", exact=True)
                     expect(approve).to_be_enabled(timeout=30000)
                     check_design_labels(page)
+                    page.get_by_role("button", name="Message Recoup", exact=True).click()
+                    chat = page.get_by_role("dialog")
+                    for question, answer in [("What are my transactions?", "Demo Internet · $89.99"),
+                                             ("Save me money", "$240.00 a year")]:
+                        chat.get_by_role("textbox", name="Message", exact=True).fill(question)
+                        chat.get_by_role("button", name="Send Message").click()
+                        expect(chat.get_by_role("log")).to_contain_text(answer)
+                    chat.get_by_role("button", name="Close", exact=True).click()
                     before = get(base + "/api/dashboard")
                     assert before["estimated_annual_savings_cents"] == before["verified_recovery_cents"] == 0
                     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -179,6 +187,17 @@ def run(data, false_success, automatic=False):
                         print("PASS  My Cards and chat compared the same wallet. Estimated $74.95, additional $52.46, earned $0.")
                     if false_success:
                         page.get_by_role("button", name="Close", exact=True).click()
+                        page.get_by_role("button", name="My Cards", exact=True).click()
+                    page.get_by_label("Purchase Amount (USD)", exact=True).fill("100")
+                    page.get_by_role("combobox", name="Purchase Category").select_option("groceries")
+                    page.get_by_role("button", name="Compare Cards", exact=True).click()
+                    ranking = page.get_by_test_id("reward-ranking")
+                    expect(ranking.get_by_role("heading", name="Card B")).to_be_visible()
+                    expect(ranking).to_contain_text("$3.50")
+                    ranking.locator("summary").first.click()
+                    expect(ranking.get_by_text("5% on $100.00 in groceries.")).to_be_visible()
+                    expect(page.get_by_label("Cash Back Rates For Card B")).to_contain_text("Groceries")
+                    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
                     page.get_by_role("button", name="Inbox", exact=True).click()
                     approve_mail = page.get_by_role("button", name="Approve And Send Request", exact=True)
                     expect(approve_mail).to_be_enabled()

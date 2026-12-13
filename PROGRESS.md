@@ -58,3 +58,13 @@ Under **Settings → Auto Mode**, enable automatic scans and save. The worker ru
 ### Dashboard Typography
 
 Dashboard headings, navigation, controls, mission titles and provider status labels capitalize every word, including And, Of, The and To. Keep chat, explanatory prose, merchant records, user aliases and trace identifiers in their original casing. The offline browser suite checks rendered design labels across all seven dashboard views.
+
+## Advanced Integration Demo
+
+My Cards shows category and base cash-back rates. The laptop example still yields $74.95 on Card A. Groceries favor Card B, dining and travel favor Card C, gas favors Card A and uncategorized spending uses base rates. Saved comparisons retain the rules used when quoted.
+
+Ask “What are my transactions?” for the five most recent charges, then “Save me money” to start a one-time scan. The app checks billed amounts and attendance, presents applicable opportunities, and retains revision-bound cancellation approval. A one-time scan does not enable the recurring setting.
+
+Run `./run.sh --photon --providers` for the integrated demo. Web chat and verified Photon messages use the OpenAI Responses API with `OPENAI_API_KEY` or the private local sponsor profile. `RECOUP_OPENAI_MODEL` selects the model. The board reports the provider used by the last reply. Explicit approvals stay local. The Photon worker durably queues incoming messages before contacting the model.
+
+The chat scan returns preliminary findings immediately. A background worker passes recent synthetic charges into an ephemeral smol Linux machine for recurring-payment analysis. Notte reads the published merchant offer at `RECOUP_OFFER_URL`. Set that to the public demo origin followed by `/offers/internet`, which serves only the offer. The board records both providers' actual outcomes. Install the smolvm CLI and set `NOTTE_API_KEY` or save it in the private sponsor profile. Set `TRACEROOT_API_KEY` and install the tracing extra for scan traces. The offline launch uses local processing throughout.

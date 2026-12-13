@@ -5,7 +5,7 @@ from decimal import Decimal
 
 CARD = re.compile(r"\bcards?\b", re.I)
 REQUEST = re.compile(r"\b(which|what|best|use|choose|compare|recommend|recommendation)\b", re.I)
-OTHER_TASK = re.compile(r"\b(cancel|refund|recover|recovered|saved|switch|rescan|never\s*mind|stop)\b", re.I)
+OTHER_TASK = re.compile(r"\b(cancel|refund|recover|recovered|saved|save me money|switch|rescan|never\s*mind|stop)\b", re.I)
 CATEGORIES = {
     "electronics": r"electronics|laptops?|computers?|tablets?|smartphones?",
     "groceries": r"groceries|grocery|supermarkets?",
@@ -64,6 +64,9 @@ def format_quote(quote, amount, *, compact=False):
     if compact:
         text = (f"I’d use {best['alias']} for the {money(amount)} purchase. "
                 f"Estimated net rewards: {money(best['net_reward_cents'])}.")
+        rates = best.get("rate_breakdown")
+        if rates and rates["category_spend_cents"] == amount and quote.get("category"):
+            text += f" It earns {rates['category_rate_bps'] / 100:g}% on {quote['category']}."
         if default and default != best and quote["incremental_reward_cents"] is not None:
             text += f" That’s {money(quote['incremental_reward_cents'])} more than {default['alias']}, your default."
         if quote.get("conditional"):

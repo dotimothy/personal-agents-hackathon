@@ -65,8 +65,20 @@ def test_inputs_and_unknown_purchase(db):
         rewards.add_card(db, USER, {"product_id": "product_a", "cvv": "123"})
     quote = rewards.recommend(db, USER, dict(PURCHASE, merchant="Independent Store"))
     assert quote["category"] is None
-    # All fixture products have the same rate in every category.
-    assert not quote["conditional"]
+    assert quote["conditional"] and quote["best_card_id"] == "card_d"
+
+
+@pytest.mark.parametrize(("category", "winner", "cashback"), [
+    ("electronics", "card_a", 500), ("gas", "card_a", 300), ("groceries", "card_b", 500),
+    ("dining", "card_c", 400), ("travel", "card_c", 400), ("other", "card_d", 150),
+])
+def test_category_recommendations(db, category, winner, cashback):
+    quote = rewards.recommend(db, USER, dict(PURCHASE, amount_cents=10000, category=category))
+    assert quote["best_card_id"] == winner
+    first = quote["ranked_cards"][0]
+    assert first["net_reward_cents"] == cashback
+    assert first["rate_breakdown"]["category_spend_cents"] == (0 if category == "other" else 10000)
+    assert rewards.history(db, USER)[0] == quote
 
 
 @pytest.fixture

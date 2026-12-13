@@ -243,3 +243,20 @@
     display: none;
   }
 }
+
+.cashback-rates {
+  display: grid;
+  gap: 3px;
+  margin: 0 0 12px;
+  font-size: 13px;
+}
+.cashback-rates div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.cashback-rates dd {
+  margin: 0;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}

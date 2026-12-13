@@ -102,10 +102,14 @@ def read_catalog_offer():
     from urllib.request import Request, urlopen
 
     url = os.getenv("RECOUP_OFFER_URL", "")
-    key = os.getenv("NOTTE_API_KEY")
-    if os.getenv("RECOUP_PROVIDERS") != "1" or not key or not url:
+    from backend.integrations.credentials import provider_key
+
+    if os.getenv("RECOUP_PROVIDERS") != "1" or not url:
         return None, "Local offer catalog"
     try:
+        key = provider_key("notte")
+        if not key:
+            return None, "Notte unconfigured · local offer catalog"
         parsed = urlsplit(url)
         if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
             raise ValueError("Expected a public HTTPS offer page")

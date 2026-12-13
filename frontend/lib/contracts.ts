@@ -21,6 +21,7 @@ export interface Mission {
 export interface ScanOverview {
   enabled: boolean;
   last_scan_at: string | null;
+  smol: string;
   notte: string;
   photon: string;
   traceroot: string;
@@ -28,6 +29,7 @@ export interface ScanOverview {
   latest_notice: string | null;
 }
 export interface Dashboard {
+  last_chat_provider?: "openai" | "local" | null;
   auto_scan: ScanOverview;
   photon_enabled?: boolean;
   rewards_earned_cents?: number;
@@ -90,6 +92,7 @@ export interface CardProduct {
   id: string;
   name: string;
   base_rate_bps: number;
+  category_rates_bps: Record<string, number>;
   as_of: string;
 }
 export interface WalletCard {
@@ -98,13 +101,14 @@ export interface WalletCard {
   alias: string;
   is_default: boolean;
   base_rate_bps: number;
+  category_rates_bps: Record<string, number>;
   as_of: string;
 }
 export interface CardQuote {
   id: string;
   amount_cents: number;
   currency: string;
-  category?: string;
+  category?: string | null;
   created_at?: string;
   conditional: boolean;
   excluded_cards?: { card_id: string; reason: string }[];
@@ -116,6 +120,11 @@ export interface CardQuote {
   ranked_cards: {
     card_id: string;
     alias: string;
+    rate_breakdown?: {
+      base_rate_bps: number;
+      category_rate_bps: number;
+      category_spend_cents: number;
+    };
     gross_reward_cents: number;
     fees_cents: number;
     interest_cents: number;

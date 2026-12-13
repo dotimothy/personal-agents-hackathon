@@ -1,13 +1,16 @@
 {
-  "rules_version": "fictional-cashback-v1",
+  "rules_version": "fictional-cashback-v2",
   "as_of": "2026-12-13",
   "source": "Fictional Recoup demo rules",
   "products": [
     {
       "id": "product_a",
       "name": "Card A",
-      "base_rate_bps": 500,
-      "category_rates_bps": {},
+      "base_rate_bps": 100,
+      "category_rates_bps": {
+        "electronics": 500,
+        "gas": 300
+      },
       "currency": "USD",
       "effective_from": "2026-12-01",
       "effective_until": null,
@@ -19,8 +22,11 @@
     {
       "id": "product_b",
       "name": "Card B",
-      "base_rate_bps": 300,
-      "category_rates_bps": {},
+      "base_rate_bps": 100,
+      "category_rates_bps": {
+        "groceries": 500,
+        "electronics": 300
+      },
       "currency": "USD",
       "effective_from": "2026-12-01",
       "effective_until": null,
@@ -32,8 +38,12 @@
     {
       "id": "product_c",
       "name": "Card C",
-      "base_rate_bps": 200,
-      "category_rates_bps": {},
+      "base_rate_bps": 100,
+      "category_rates_bps": {
+        "dining": 400,
+        "travel": 400,
+        "electronics": 200
+      },
       "currency": "USD",
       "effective_from": "2026-12-01",
       "effective_until": null,

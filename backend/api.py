@@ -8,7 +8,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from backend import auto_mode, card_quotes, conversation, engine, rewards, store
+from backend import auto_mode, card_quotes, conversation, discovery, engine, rewards, store
 from backend.integrations import local_mail, scan_tracing
 from backend.models.contracts import AutoPermissions, MailApproval, CardEdit, CardInput, Dashboard, MessageInput, Mission, PurchaseInput, Revision
 
@@ -98,7 +98,11 @@ def ready():
 @app.get("/dashboard", response_model=Dashboard)
 def dashboard():
     with store.database() as db:
-        return dict(store.dashboard(db), auto_scan=auto_mode.overview(db), photon_enabled=os.environ.get("RECOUP_PHOTON_ENABLED") == "1")
+        last = db.execute("""SELECT json_extract(payload, '$.provider') FROM events
+                             WHERE user_id=? AND type='message.created'
+                             AND json_extract(payload, '$.provider') IS NOT NULL
+                             ORDER BY event_id DESC LIMIT 1""", (store.USER,)).fetchone()
+        return dict(store.dashboard(db), last_chat_provider=last[0] if last else None, auto_scan=auto_mode.overview(db), photon_enabled=os.environ.get("RECOUP_PHOTON_ENABLED") == "1")
 
 
 @app.get("/missions", response_model=list[Mission])
@@ -166,7 +170,7 @@ def scan_view():
 @app.get("/transactions")
 def transactions():
     with store.database() as db:
-        rows = db.execute("SELECT * FROM transactions WHERE user_id=? ORDER BY posted_on DESC", (store.USER,))
+        rows = discovery.transactions(db, store.USER)
         return [dict(row, simulation=True) for row in rows]
 
 
@@ -213,8 +217,9 @@ def send_message(input: MessageInput):
     content = input.content.strip()
     if not content:
         raise HTTPException(422, "Enter a message.")
+    route = conversation.route_message(content)
     with store.database(write=True) as db:
-        return conversation.respond(db, content)
+        return conversation.respond(db, content, route=route)
 
 
 def read_events(cursor):

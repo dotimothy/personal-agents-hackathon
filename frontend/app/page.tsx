@@ -273,11 +273,12 @@ export default function Page() {
   };
   const pickSpace = (space: string) => {
     if (space === "Refunds") setView("Inbox");
-    else if (space === "Rewards Center") setView("My Cards");
+    else if (space === "Rewards Center" || space === "Shopping District") setView("My Cards");
+    else if (space === "Bills") setView("Transactions");
+    else if (space === "Subscriptions" || space === "Utility Center") setView("Settings");
     else if (space === "Your Vault") setView("Your Vault");
     else if (
       space === "Gym" ||
-      space === "Subscriptions" ||
       space === "Opportunity Hub"
     )
       setView("Agent Missions");
@@ -315,10 +316,10 @@ export default function Page() {
       <button
         className="scan"
         disabled={busy || offline}
-        onClick={() => void mutate("agent/scan", {})}
+        onClick={() => mission?.status === "paused" ? void mutate("agent/scan", {}) : setView("Settings")}
       >
         <Search size={16} />
-        Scan For Opportunities
+        {mission?.status === "paused" ? "Recheck Membership" : "Review Automatic Scans"}
       </button>
       <div className="activity">
         <h3>Agent Activity</h3>
@@ -432,7 +433,9 @@ export default function Page() {
               </div>
               {data.auto_scan.latest_notice && <p role="status">{data.auto_scan.latest_notice}</p>}
               <dl className="terms">
+                <div><dt>smol · Transaction Analysis</dt><dd>{data.auto_scan.smol}</dd></div>
                 <div><dt>Notte · Offer Lookup</dt><dd>{titleCase(data.auto_scan.notte)}</dd></div>
+                <div><dt>Chat · Last Reply</dt><dd>{data.last_chat_provider === "openai" ? "OpenAI" : data.last_chat_provider === "local" ? "Local Workflow" : "Awaiting First Reply"}</dd></div>
                 <div><dt>Photon · Notifications</dt><dd>{titleCase(data.auto_scan.photon)}</dd></div>
                 <div><dt>TraceRoot · Scan Trace</dt><dd>{/^[0-9a-f]{32}$/i.test(data.auto_scan.traceroot) ? data.auto_scan.traceroot : titleCase(data.auto_scan.traceroot)}</dd></div>
               </dl>
