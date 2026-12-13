@@ -210,23 +210,38 @@ def test_notte_scrape_reads_offer_and_failure_uses_local_catalog(monkeypatch):
 
 
 def test_one_time_provider_check_records_results_without_enabling_auto(gym, monkeypatch):
-    from backend import conversation
+    from backend import conversation, savings_activity
     from backend.integrations import smol_scan
     monkeypatch.setenv("RECOUP_PROVIDERS", "1")
     called = []
+    def states(db):
+        return {step["sponsor"]: step["status"] for step in savings_activity.latest(db)["steps"]}
+
     def guest(rows, day):
+        with store.database() as db:
+            assert states(db)["smol Machines"] == "running"
         called.append("smol")
         from backend.discovery import monthly_payments
         return monthly_payments(rows, day), "Recurring Payments Checked In smol"
     monkeypatch.setattr(smol_scan, "analyze", guest)
-    monkeypatch.setattr(auto_mode.gym_browser, "read_catalog_offer",
-                        lambda: (json.loads(deal_scan.FIXTURE.read_text())["internet"]["offer"], "Read public offer with Notte"))
+    def read_offer():
+        with store.database() as db:
+            assert states(db)["smol Machines"] == "used"
+            assert states(db)["Notte"] == "running"
+        return json.loads(deal_scan.FIXTURE.read_text())["internet"]["offer"], "Read public offer with Notte"
+
+    monkeypatch.setattr(auto_mode.gym_browser, "read_catalog_offer", read_offer)
     with store.database(write=True) as db:
         conversation.respond(db, "Save me money")
         conversation.respond(db, "Save me money")
     assert auto_mode.tick()
     assert not auto_mode.tick()
     with store.database() as db:
+        run = savings_activity.latest(db)
+        assert run["channel"] == "web" and run["finished_at"] and run["savings_cents"] == 24000
+        assert states(db) == {"OpenAI": "local", "Photon": "skipped", "Notte": "used",
+                              "smol Machines": "used", "TraceRoot": "local"}
+        assert db.execute("SELECT count(*) FROM savings_runs").fetchone()[0] == 1
         result = auto_mode.overview(db)
         assert result["smol"] == "Recurring Payments Checked In smol"
         assert result["notte"] == "Read public offer with Notte"

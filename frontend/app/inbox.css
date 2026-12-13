@@ -49,8 +49,7 @@
 }
 .mail-amounts strong {
   font:
-    600 25px/1.2 Georgia,
-    serif;
+    600 25px/1.2 var(--font-ui);
 }
 .mail-request p,
 .mail-thread p {

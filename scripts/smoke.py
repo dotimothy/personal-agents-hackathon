@@ -124,7 +124,19 @@ def run(data, false_success, automatic=False):
                         chat.get_by_role("textbox", name="Message", exact=True).fill(question)
                         chat.get_by_role("button", name="Send Message").click()
                         expect(chat.get_by_role("log")).to_contain_text(answer)
-                    chat.get_by_role("button", name="Close", exact=True).click()
+                    chat.get_by_role("button", name="Follow Live Run").click()
+                    activity = page.get_by_role("region", name="Live Savings Run")
+                    expect(activity).to_contain_text("$240.00")
+                    activity.get_by_role("button", name=re.compile("smol Machines")).click()
+                    expect(activity.locator(".run-evidence")).to_contain_text("recurring payments")
+                    activity.get_by_role("button", name=re.compile("Photon")).click()
+                    expect(activity.locator(".run-evidence")).to_contain_text("dashboard chat")
+                    assert page.locator(".brand img").evaluate("img => img.complete && img.naturalWidth > 0")
+                    assert page.evaluate("""async () => {
+                        await document.fonts.ready;
+                        return getComputedStyle(document.querySelector('h1')).fontFamily.includes('Roboto Variable')
+                            && [...document.fonts].some(f => f.family.includes('Roboto Variable') && f.status === 'loaded');
+                    }""")
                     before = get(base + "/api/dashboard")
                     assert before["estimated_annual_savings_cents"] == before["verified_recovery_cents"] == 0
                     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

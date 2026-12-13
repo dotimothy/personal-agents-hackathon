@@ -84,7 +84,24 @@ class ScanOverview(BaseModel):
     latest_notice: str | None
 
 
+class SavingsStep(BaseModel):
+    sponsor: Literal["Photon", "OpenAI", "smol Machines", "Notte", "TraceRoot"]
+    status: Literal["used", "local", "running", "skipped", "retry"]
+    detail: str
+    updated_at: str
+
+
+class SavingsRun(BaseModel):
+    id: int
+    channel: Literal["web", "photon"]
+    started_at: str
+    finished_at: str | None
+    savings_cents: int | None
+    steps: list[SavingsStep]
+
+
 class Dashboard(BaseModel):
+    savings_run: SavingsRun | None = None
     last_chat_provider: str | None = None
     auto_scan: ScanOverview
     photon_enabled: bool = False

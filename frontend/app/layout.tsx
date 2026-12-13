@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import "@fontsource-variable/roboto/wght.css";
 import "./styles.css";
 export const metadata: Metadata = {
   title: "Recoup · Game Board",

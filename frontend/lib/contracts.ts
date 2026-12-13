@@ -28,7 +28,23 @@ export interface ScanOverview {
   subscriptions: { merchant: string; account_id: string; monthly_cents: number }[];
   latest_notice: string | null;
 }
+export type Sponsor = "Photon" | "OpenAI" | "smol Machines" | "Notte" | "TraceRoot";
+export interface SavingsStep {
+  sponsor: Sponsor;
+  status: "used" | "local" | "running" | "skipped" | "retry";
+  detail: string;
+  updated_at: string;
+}
+export interface SavingsRun {
+  id: number;
+  channel: "web" | "photon";
+  started_at: string;
+  finished_at: string | null;
+  savings_cents: number | null;
+  steps: SavingsStep[];
+}
 export interface Dashboard {
+  savings_run: SavingsRun | null;
   last_chat_provider?: "openai" | "local" | null;
   auto_scan: ScanOverview;
   photon_enabled?: boolean;

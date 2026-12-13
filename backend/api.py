@@ -8,7 +8,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from backend import auto_mode, card_quotes, conversation, discovery, engine, rewards, store
+from backend import auto_mode, card_quotes, conversation, discovery, engine, rewards, savings_activity, store
 from backend.integrations import local_mail, scan_tracing
 from backend.models.contracts import AutoPermissions, MailApproval, CardEdit, CardInput, Dashboard, MessageInput, Mission, PurchaseInput, Revision
 
@@ -102,7 +102,7 @@ def dashboard():
                              WHERE user_id=? AND type='message.created'
                              AND json_extract(payload, '$.provider') IS NOT NULL
                              ORDER BY event_id DESC LIMIT 1""", (store.USER,)).fetchone()
-        return dict(store.dashboard(db), last_chat_provider=last[0] if last else None, auto_scan=auto_mode.overview(db), photon_enabled=os.environ.get("RECOUP_PHOTON_ENABLED") == "1")
+        return dict(store.dashboard(db), savings_run=savings_activity.latest(db), last_chat_provider=last[0] if last else None, auto_scan=auto_mode.overview(db), photon_enabled=os.environ.get("RECOUP_PHOTON_ENABLED") == "1")
 
 
 @app.get("/missions", response_model=list[Mission])

@@ -4,7 +4,7 @@ import os
 import time
 from datetime import UTC, datetime, timedelta
 
-from backend import deal_scan, discovery, engine, gym_browser, store
+from backend import deal_scan, discovery, engine, gym_browser, savings_activity, store
 from backend.integrations import photon_gateway, scan_tracing, smol_scan
 
 SCAN_INTERVAL = timedelta(minutes=5)
@@ -15,10 +15,13 @@ MERCHANT = "Demo Fitness"
 
 def initialize(db):
     deal_scan.initialize(db)
+    savings_activity.initialize(db)
     photon_gateway.initialize(db)
     db.execute("""CREATE TABLE IF NOT EXISTS requested_scans (
         user_id TEXT PRIMARY KEY, requested_at TEXT NOT NULL, leased_until INTEGER NOT NULL DEFAULT 0
     )""")
+    if "run_id" not in {row[1] for row in db.execute("PRAGMA table_info(requested_scans)")}:
+        db.execute("ALTER TABLE requested_scans ADD COLUMN run_id INTEGER REFERENCES savings_runs(id)")
     db.execute("""CREATE TABLE IF NOT EXISTS auto_permissions (
         id INTEGER PRIMARY KEY, user_id TEXT NOT NULL, mission_id TEXT NOT NULL,
         account TEXT NOT NULL, merchant TEXT NOT NULL, action TEXT NOT NULL,
@@ -212,7 +215,18 @@ def tick(run_scan=None):
             claimed = db.execute("""UPDATE requested_scans SET leased_until=? WHERE user_id=? AND leased_until<=?""",
                                  (lease, store.USER, int(time.time()))).rowcount
         if claimed:
-            return (run_scan or finish_scan)(None, lease)
+            try:
+                return (run_scan or finish_scan)(None, lease)
+            except Exception:
+                with store.database(write=True) as db:
+                    interrupted = db.execute("""SELECT s.run_id,s.sponsor FROM savings_steps s
+                        JOIN requested_scans q ON q.run_id=s.run_id
+                        WHERE q.user_id=? AND q.leased_until=? AND s.status='running'""",
+                        (store.USER, lease)).fetchall()
+                    for step in interrupted:
+                        savings_activity.step(db, step["run_id"], step["sponsor"], "retry",
+                                             "The worker was interrupted and will retry after its lease expires.")
+                raise
     if not scheduled:
         return False
     with store.database(write=True) as db:
@@ -227,9 +241,25 @@ def tick(run_scan=None):
 
 
 def finish_scan(revision, next_due):
-    with store.database() as db:
+    with store.database(write=True) as db:
+        job = db.execute("SELECT run_id FROM requested_scans WHERE user_id=? AND leased_until=?",
+                         (store.USER, next_due)).fetchone() if revision is None else None
+        run_id = job["run_id"] if job else None
         rows = discovery.charge_rows(db, store.USER, deal_scan.DEMO_DATE)
+        savings_activity.step(db, run_id, "smol Machines", "running",
+                             f"Checking {len(rows)} ledger entries for recurring payments.")
+        trace_id = scan_tracing.current_id()
+        if trace_id:
+            savings_activity.step(db, run_id, "TraceRoot", "running", f"Recording scan trace {trace_id}.")
     subscriptions, executor = smol_scan.analyze(rows, deal_scan.DEMO_DATE)
+    if run_id is not None:
+        with store.database(write=True) as db:
+            active = db.execute("SELECT 1 FROM requested_scans WHERE run_id=? AND leased_until=?",
+                                (run_id, next_due)).fetchone()
+            if not active:
+                return False
+            savings_activity.analysis(db, run_id, subscriptions, executor)
+            savings_activity.step(db, run_id, "Notte", "running", "Checking the merchant catalog for an equivalent plan.")
     offer, notte = gym_browser.read_catalog_offer()
     with store.database(write=True) as db:
         settings = _settings(db)
@@ -245,6 +275,7 @@ def finish_scan(revision, next_due):
         deals = result["deals"]
         db.execute("UPDATE auto_settings SET last_scan_at=? WHERE user_id=?", (store.now(), store.USER))
         if manual:
+            savings_activity.finish(db, run_id, deals, notte, trace_id)
             summary = ("No comparable lower-priced plan was found." if not deals else
                        f"{deals[0]['merchant']}: potential annual savings of "
                        f"${deals[0]['estimated_annual_savings_cents']/100:.2f}.")

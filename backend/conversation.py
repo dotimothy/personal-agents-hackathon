@@ -6,7 +6,7 @@ import os
 import re
 from datetime import date
 
-from backend import auto_mode, card_chat, deal_scan, discovery, engine, store
+from backend import auto_mode, card_chat, deal_scan, discovery, engine, savings_activity, store
 from backend.integrations import local_mail, openai_chat
 
 DECISION = re.compile(r"(Approve|Reject) Gym ([1-9][0-9]{0,17})", re.IGNORECASE)
@@ -108,7 +108,7 @@ def transaction_reply(db):
     return "\n".join(lines) + "\n\nReply “save me money” to check these bills for savings."
 
 
-def savings_workflow(db, binding):
+def savings_workflow(db, binding, model_used=False):
     recurring = discovery.recurring_charges(db, store.USER, deal_scan.DEMO_DATE)
     result = deal_scan.scan(db, store.USER, subscriptions=recurring)
     findings = []
@@ -129,10 +129,18 @@ def savings_workflow(db, binding):
     db.execute("UPDATE auto_settings SET last_scan_at=? WHERE user_id=?", (store.now(), store.USER))
     store.event(db, "savings.scanned", dict(deals_found=len(result["deals"]), subscriptions=recurring,
                                             notte="Local offer catalog", notice=findings[0]))
-    if os.getenv("RECOUP_PROVIDERS") == "1":
-        if result["deals"]:
-            findings[0] += " I’m checking the current offer. The result will appear on your board."
-        db.execute("INSERT OR IGNORE INTO requested_scans(user_id,requested_at) VALUES(?,?)", (store.USER, store.now()))
+    providers = os.getenv("RECOUP_PROVIDERS") == "1"
+    pending = db.execute("SELECT run_id FROM requested_scans WHERE user_id=?", (store.USER,)).fetchone()
+    if not pending or pending["run_id"] is None:
+        run_id = savings_activity.start(db, "photon" if binding else "web", model_used)
+        if providers:
+            db.execute("""INSERT INTO requested_scans(user_id,requested_at,run_id) VALUES(?,?,?)
+                          ON CONFLICT(user_id) DO UPDATE SET run_id=excluded.run_id""", (store.USER, store.now(), run_id))
+        else:
+            savings_activity.analysis(db, run_id, recurring, "Local analysis")
+            savings_activity.finish(db, run_id, result["deals"], "Local offer catalog", None)
+    if providers and result["deals"]:
+        findings[0] += " I’m checking the current offer. The result will appear on your board."
     return "\n\n".join(findings), prompt
 
 
@@ -153,7 +161,7 @@ def answer(db, content, binding, route=None):
         return card_response, None
     words = content.lower()
     if SAVINGS_REQUEST.search(words) and not re.search(r"\b(?:don’t|don't|do not|stop|never)\b", words):
-        return savings_workflow(db, binding)
+        return savings_workflow(db, binding, model_used=route is not None)
     if TRANSACTION_REQUEST.search(words):
         return transaction_reply(db), None
     if re.search(r"\b(auto[- ]?mode|better deals?|cheaper (?:internet|plans?))\b", words):

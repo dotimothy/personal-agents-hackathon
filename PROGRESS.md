@@ -68,3 +68,9 @@ Ask “What are my transactions?” for the five most recent charges, then “Sa
 Run `./run.sh --photon --providers` for the integrated demo. Web chat and verified Photon messages use the OpenAI Responses API with `OPENAI_API_KEY` or the private local sponsor profile. `RECOUP_OPENAI_MODEL` selects the model. The board reports the provider used by the last reply. Explicit approvals stay local. The Photon worker durably queues incoming messages before contacting the model.
 
 The chat scan returns preliminary findings immediately. A background worker passes recent synthetic charges into an ephemeral smol Linux machine for recurring-payment analysis. Notte reads the published merchant offer at `RECOUP_OFFER_URL`. Set that to the public demo origin followed by `/offers/internet`, which serves only the offer. The board records both providers' actual outcomes. Install the smolvm CLI and set `NOTTE_API_KEY` or save it in the private sponsor profile. Set `TRACEROOT_API_KEY` and install the tracing extra for scan traces. The offline launch uses local processing throughout.
+
+### Live Savings Run
+
+Open the Game Board and choose **Save Me Money**, ask the same question in chat, or send it through a linked Photon conversation. **Follow Live Run** opens the board from chat. The sponsor panel updates across open dashboards and retains the latest run after a refresh. Select any sponsor to see its recorded action and timestamp. The result is potential annual plan savings.
+
+Photon identifies linked inbound messages, OpenAI routes savings requests, smol Machines checks recurring payments, Notte reads the current public offer, and TraceRoot supplies the scan trace ID when available. Each step reports its actual execution or local fallback. Scheduled Auto Mode scans retain their separate overview. Roboto is bundled locally, and the explorer saving a coin appears in the navigation and browser icon.

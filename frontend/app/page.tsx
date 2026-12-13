@@ -26,6 +26,7 @@ import {
 import { AutoMode } from "./auto-mode";
 import { Inbox } from "./inbox";
 import { MyCards } from "./my-cards";
+import { SavingsActivity } from "./savings-activity";
 import { Board } from "./board";
 import {
   request,
@@ -338,7 +339,7 @@ export default function Page() {
     <div className="shell">
       <aside className="rail">
         <div className="brand">
-          <Compass />
+          <img src="/recoup-saver.png" alt="" width={42} height={46} />
           <span>Recoup.</span>
         </div>
         <nav aria-label="Main Navigation">
@@ -418,6 +419,10 @@ export default function Page() {
                 variant="pending"
               />
             </div>
+          )}
+          {view === "Game Board" && data && (
+            <SavingsActivity key={data.savings_run?.id ?? 0} run={data.savings_run}
+              disabled={busy || offline} start={() => void mutate("messages", { content: "Save me money" })} />
           )}
           {view === "Game Board" && (
             <div className="columns">
@@ -618,6 +623,13 @@ export default function Page() {
                 <p className="notice" role="alert">
                   {error}
                 </p>
+              )}
+              {data?.savings_run && (
+                <button className="quiet" onClick={() => {
+                  setDialog("");
+                  setView("Game Board");
+                  requestAnimationFrame(() => document.getElementById("live-savings-run")?.focus());
+                }}>Follow Live Run</button>
               )}
               <form
                 onSubmit={(e) => {
