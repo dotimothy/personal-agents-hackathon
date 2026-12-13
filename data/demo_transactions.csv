@@ -1,0 +1,8 @@
+source_id,account_id,merchant,posted_on,amount_cents,currency
+demo_gym_oct,demo_checking,Demo Fitness,2026-10-01,5000,USD
+demo_market_oct,demo_checking,Neighborhood Market,2026-10-03,4689,USD
+demo_transit_oct,demo_checking,City Transit,2026-10-19,1200,USD
+demo_gym_nov,demo_checking,Demo Fitness,2026-11-01,5000,USD
+demo_market_nov,demo_checking,Neighborhood Market,2026-11-12,5347,USD
+demo_gym_dec,demo_checking,Demo Fitness,2026-12-01,5000,USD
+demo_bookshop_dec,demo_checking,Corner Books,2026-12-08,2795,USD

@@ -1,0 +1,91 @@
+"""Drive a fresh demo through the dashboard and verify the persisted result."""
+
+from contextlib import ExitStack
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import time
+from urllib.parse import urlsplit
+
+from playwright.sync_api import expect, sync_playwright
+
+from serve import LOCAL_HTTP, ROOT, stop, wait_ready
+
+
+def ports():
+    with ExitStack() as stack:
+        sockets = [stack.enter_context(socket.socket()) for _ in range(3)]
+        for sock in sockets:
+            sock.bind(("127.0.0.1", 0))
+        return [str(sock.getsockname()[1]) for sock in sockets]
+
+
+def get(url):
+    with LOCAL_HTTP.open(url, timeout=5) as response:
+        return json.load(response)
+
+
+def run(data):
+    web, api, merchant = ports()
+    base = f"http://127.0.0.1:{web}"
+    env = dict(os.environ, RECOUP_DATA_DIR=str(data), RECOUP_API_PORT=api,
+               RECOUP_MERCHANT_PORT=merchant, RECOUP_WEB_PORT=web,
+               RECOUP_DB_PATH=str(data / "recoup.sqlite3"),
+               RECOUP_MERCHANT_DB_PATH=str(data / "merchant.sqlite3"))
+    with (data / "run.log").open("w") as log:
+        process = subprocess.Popen([sys.executable, str(ROOT / "scripts/serve.py"), "--offline"],
+                                   env=env, stdout=log, stderr=log)
+        try:
+            wait_ready(process, base, data / "run.log")
+            with sync_playwright() as playwright:
+                with playwright.chromium.launch() as browser:
+                    page = browser.new_page(reduced_motion="reduce")
+                    external = []
+
+                    def local_only(route):
+                        if urlsplit(route.request.url).hostname == "127.0.0.1":
+                            route.continue_()
+                        else:
+                            external.append(route.request.url)
+                            route.abort()
+
+                    page.route("**/*", local_only)
+                    page.goto(base, wait_until="domcontentloaded")
+                    approve = page.get_by_role("button", name="Approve Cancellation", exact=True)
+                    expect(approve).to_be_enabled(timeout=30000)
+                    before = get(base + "/api/dashboard")
+                    assert before["estimated_annual_savings_cents"] == before["verified_recovery_cents"] == 0
+                    approve.click()
+                    end = time.monotonic() + 35
+                    while True:
+                        dashboard = get(base + "/api/dashboard")
+                        mission = dashboard["missions"][0]
+                        if mission["status"] == "completed":
+                            break
+                        assert mission["status"] not in {"paused", "failed", "rejected"}, mission
+                        assert time.monotonic() < end, mission
+                        time.sleep(0.25)
+                    expect(page.get_by_test_id("annual-savings")).to_contain_text("600", timeout=10000)
+                    assert dashboard["estimated_annual_savings_cents"] == 60000
+                    assert dashboard["verified_recovery_cents"] == 0
+                    evidence = get(base + f"/api/missions/{mission['id']}/evidence")
+                    assert any(item.get("confirmation_reference") for item in evidence), evidence
+                    assert not external, f"Dashboard requested external URLs: {external}"
+            print("PASS  Dashboard approval → merchant action → verified cancellation. Annual savings $600, recovered cash $0.")
+        finally:
+            stop(process)
+
+
+if __name__ == "__main__":
+    with TemporaryDirectory(prefix="recoup-smoke-") as temp:
+        data = Path(temp)
+        try:
+            run(data)
+        except Exception:
+            for path in sorted(data.glob("*.log")):
+                print(f"{path.name}\n{path.read_text()[-2000:]}", file=sys.stderr)
+            raise

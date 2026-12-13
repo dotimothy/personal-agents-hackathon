@@ -1,0 +1,29 @@
+# Recoup
+
+Recoup is a local financial advocate demo. Its first mission cancels a synthetic $50/month gym membership after approval. A separate browser visit checks the merchant’s saved membership status before Recoup records $600 of estimated annual savings. The dashboard tracks recovered cash separately.
+
+## Run Locally
+
+Install [uv](https://docs.astral.sh/uv/) and Node.js 22 or newer with npm. On Linux, Playwright also requires the [Chromium system dependencies](https://playwright.dev/python/docs/browsers#install-system-dependencies).
+
+```sh
+./setup.sh --offline
+./run.sh --offline
+```
+
+Setup needs internet access on first use to provision Python 3.12, locked Python and JavaScript dependencies, and a headless Chromium browser. The demo runs locally after setup and requires no API keys. Open http://127.0.0.1:3000 and review the gym mission’s terms before approving. Ctrl+C stops the services.
+
+The launcher uses three loopback ports. Set `RECOUP_WEB_PORT`, `RECOUP_API_PORT`, and `RECOUP_MERCHANT_PORT` to override 3000, 8000, and 8001. SQLite data and service logs persist in `.recoup/`. To try a fresh simulation, set `RECOUP_DATA_DIR` to a new empty directory when launching.
+
+## Verify The Demo
+
+```sh
+./check.sh --tests
+./check.sh --offline --e2e
+```
+
+The end-to-end check starts all three services on temporary ports with fresh databases, approves the cancellation through the rendered dashboard, checks evidence and ledger totals, and shuts down the services.
+
+## Implementation Scope
+
+This milestone uses synthetic data, one local demo user, web chat and a controlled gym portal. Smart Card Selection, the internet plan switch, laptop refunds, sponsor integrations and live merchant accounts are outside this first implementation. See [the implementation plan](PLAN.md) for the full specification.
