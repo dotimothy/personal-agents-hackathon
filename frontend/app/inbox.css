@@ -1,0 +1,98 @@
+.inbox-page {
+  display: grid;
+  gap: 15px;
+}
+.inbox-heading,
+.inbox-heading > div,
+.mail-meta,
+.mail-amounts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.inbox-heading,
+.mail-meta {
+  justify-content: space-between;
+}
+.inbox-heading {
+  border: 1px solid #ced9c9;
+  background: #e6efdd;
+  border-radius: 9px;
+  padding: 10px 13px;
+  color: #345641;
+}
+.inbox-heading strong {
+  font-size: 14px;
+}
+.inbox-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+  gap: 16px;
+  align-items: start;
+}
+.mail-request .terms {
+  padding-top: 10px;
+}
+.mail-request .terms dd,
+.mail-thread article {
+  overflow-wrap: anywhere;
+}
+.mail-amounts {
+  margin-top: 14px;
+  gap: 22px;
+  flex-wrap: wrap;
+}
+.mail-amounts small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+.mail-amounts strong {
+  font:
+    600 25px/1.2 Georgia,
+    serif;
+}
+.mail-request p,
+.mail-thread p {
+  font-size: 14px;
+  margin: 15px 0 12px;
+  color: #334d3d;
+}
+.mail-thread ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mail-thread li + li {
+  padding-top: 15px;
+  border-top: 1px solid var(--line);
+}
+.mail-thread article > p {
+  white-space: pre-wrap;
+}
+.mail-meta,
+.address {
+  font-size: 12px;
+  color: var(--muted);
+}
+.mail-meta span {
+  font-weight: 700;
+}
+.mail-thread h3 {
+  margin: 7px 0;
+}
+.address div {
+  display: flex;
+  gap: 5px;
+}
+.address dt {
+  min-width: 34px;
+}
+.address dd {
+  margin: 0;
+}
+@media (max-width: 920px) {
+  .inbox-layout {
+    grid-template-columns: 1fr;
+  }
+}
