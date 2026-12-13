@@ -500,7 +500,7 @@ export default function Page() {
                       {transactions.map((t) => (
                         <tr key={t.source_id}>
                           <td>{t.posted_on}</td>
-                          <td>{t.merchant}{t.example_vendor && <div><a className="vendor-link" href={t.example_vendor.url}
+                          <td>{t.source_id === "demo_john_summit" ? <a href="/transactions/demo_john_summit">{t.merchant}</a> : t.merchant}{t.example_vendor && <div><a className="vendor-link" href={t.example_vendor.url}
                             target="_blank" rel="noopener noreferrer">{t.example_vendor.name}<ArrowUpRight size={13} aria-hidden="true" /></a></div>}
                             {t.merchant === "Demo Fitness" && <button className="quiet" onClick={() => setView("Agent Missions")}>Review Membership</button>}</td>
                           <td>

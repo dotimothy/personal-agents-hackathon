@@ -7,6 +7,7 @@ import re
 from datetime import date
 
 from backend import auto_mode, card_chat, card_quotes, deal_scan, discovery, engine, moving, savings_activity, store
+from backend import concert
 from backend.integrations import local_mail, openai_chat
 
 DECISION = re.compile(r"(Approve|Reject) Gym ([1-9][0-9]{0,17})", re.IGNORECASE)
@@ -253,11 +254,15 @@ def respond(db, content, *, channel="web", photon_identity=None, route=None):
     store.event(db, "message.created", {"message_id": inbound_id, "channel": channel})
     prompt = None
     reply_id = None
+    savings_cursor = db.execute("SELECT COALESCE(MAX(event_id),0) FROM events").fetchone()[0]
     decision = DECISION.fullmatch(content)
-    move_reply = moving.message(db, content, photon_identity if binding else "web",
+    ticket_mentioned = concert.MENTION.search(content)
+    move_reply = None if ticket_mentioned else moving.message(db, content, photon_identity if binding else "web",
                                 intent=(route.intent == "moving" if route else bool(moving.REQUEST.search(content))
                                         and not re.search(r"\b(?:not|never|if)\b", content, re.I)))
-    if move_reply is not None:
+    if ticket_mentioned:
+        text = concert.request(db, photon_identity) if concert.CANCEL.fullmatch(content) else concert.status(db)
+    elif move_reply is not None:
         text = move_reply
     elif binding and decision:
         result = decide(db, binding, decision)
@@ -271,6 +276,11 @@ def respond(db, content, *, channel="web", photon_identity=None, route=None):
                 "Use the approval controls on the gym mission to confirm or decline.")
     else:
         text, prompt = answer(db, content, binding, route)
+    if os.getenv("RECOUP_DEMO_AUTO_APPROVE", "1") == "1" and db.execute(
+        "SELECT 1 FROM events WHERE event_id>? AND type='savings.requested' LIMIT 1",
+        (savings_cursor,),
+    ).fetchone():
+        concert.request(db, photon_identity)
     if reply_id is None:
         reply_id = store.message(db, "assistant", text)
     if prompt:

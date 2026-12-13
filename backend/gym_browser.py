@@ -177,3 +177,27 @@ def verify_move(order):
     with merchant_page("/move/status?" + order_query(order)) as page:
         state = page.locator("#order-state")
         return state.get_attribute("data-state") == "Scheduled" and state.get_attribute("data-order") == order["order"]
+
+
+def cancel_concert_ticket(paid_cents):
+    with action_page("/ticket/order?agent=true") as (page, _provider):
+        page.get_by_role("link", name="Review Ticket Cancellation").click()
+        record = page.locator("#ticket-order")
+        expected = {"source": "demo_john_summit", "price": str(paid_cents), "refund": str(paid_cents),
+                    "fee": "0", "status": "valid"}
+        if any(record.get_attribute("data-" + k) != v for k, v in expected.items()):
+            raise TermsChanged("The ticket no longer qualifies for a full, fee-free refund.")
+        with page.expect_response(lambda r: r.url.endswith("/ticket/cancel")) as response:
+            page.get_by_role("button", name="Cancel Ticket").click()
+        if not response.value.ok:
+            raise TermsChanged("Ticket cancellation was not accepted.")
+
+
+def verified_concert_ticket(paid_cents):
+    with merchant_page("/ticket/order") as page:
+        record = page.locator("#ticket-order")
+        expected = {"source": "demo_john_summit", "status": "cancelled", "fee": "0",
+                    "price": str(paid_cents), "refund": str(paid_cents)}
+        if all(record.get_attribute("data-" + k) == v for k,v in expected.items()):
+            return record.get_attribute("data-receipt") or None
+        return None

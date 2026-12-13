@@ -102,7 +102,7 @@ def test_move_cancels_before_separate_enrollment_and_verifies(portal, tmp_path, 
         with store.database() as db:
             plan = moving.latest(db)
             code = db.execute("SELECT substr(id,1,8) FROM move_orders").fetchone()[0]
-        assert plan["checked"] == 28 and plan["status"] == "review"
+        assert plan["checked"] == 29 and plan["status"] == "review"
         assert {"Demo Internet", "River City Electric"} == {
             s["merchant"] for s in plan["services"] if s["kind"] in {"internet","electricity"}}
         assert "no matching" in text(f"Approve Move {code}", "other")

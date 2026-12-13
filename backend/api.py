@@ -9,6 +9,7 @@ from fastapi.responses import Response, StreamingResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from backend import auto_mode, browser_activity, card_quotes, conversation, discovery, engine, moving, rewards, savings_activity, store, vendors
+from backend import concert
 from backend.integrations import local_mail, scan_tracing
 from backend.models.contracts import AutoPermissions, MailApproval, CardEdit, CardInput, Dashboard, MessageInput, Mission, PurchaseInput, Revision, Transaction
 
@@ -30,6 +31,7 @@ async def worker(stop, adapter):
         try:
             await asyncio.to_thread(engine.tick, adapter)
             await asyncio.to_thread(moving.tick)
+            await asyncio.to_thread(concert.tick)
         except Exception:
             log.error("Local mission worker could not access the demo store.")
         try:

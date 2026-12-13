@@ -4,6 +4,7 @@ The first milestone covers one local gym cancellation on macOS with Python 3.12,
 
 | Area | Implemented |
 | --- | --- |
+| Concert ticket | A $125 synthetic John Summit ticket can be cancelled by request or during the automatic savings demo. The browser checks for a full, fee-free refund and verifies the cancellation receipt. Refunds stay pending until settlement. |
 | Discovery | Show 90 days of synthetic checking activity across 11 merchants, including internet, streaming, cloud storage, electricity and a laptop purchase. Three monthly gym charges supply the cancellation mission’s transaction evidence. |
 | Authorization | Read the membership, present the effective date and fee, bind the decision to the current mission revision and terms. |
 | Execution | Persist the submission intent, operate the gym portal through Chromium, and independently reopen the membership. |

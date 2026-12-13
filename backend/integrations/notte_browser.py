@@ -13,6 +13,8 @@ def page(key, port, entry="/gym"):
     permitted = {("GET", "/gym"), ("GET", "/gym/review"), ("POST", "/gym/cancel")}
     if entry.startswith("/move/review?"):
         permitted = {("GET", entry), ("POST", "/move/submit")}
+    if entry == "/ticket/order?agent=true":
+        permitted = {("GET", entry), ("GET", "/ticket/review"), ("POST", "/ticket/cancel")}
     submitted = False
 
     def relay(route):

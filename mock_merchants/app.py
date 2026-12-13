@@ -31,6 +31,7 @@ async def lifespan(app):
     app.state.signing_key = secrets.token_bytes(32)
     with database() as db:
         db.execute("PRAGMA journal_mode=WAL")
+        ticket.initialize(db)
         db.execute("""
             CREATE TABLE IF NOT EXISTS membership (
                 id INTEGER PRIMARY KEY CHECK (id=1),
@@ -144,5 +145,7 @@ def public_offer():
     offer = json.loads(fixture.read_text())["internet"]["offer"]
     return "<pre>" + escape(json.dumps(offer, indent=2)) + "</pre>"
 
-from mock_merchants import move
+from mock_merchants import move, ticket
 move.install(app, database, signature)
+
+ticket.install(app, database, signature)

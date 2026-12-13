@@ -104,6 +104,8 @@ def initialize():
         auto_mode.initialize(db)
         rewards.initialize(db, USER)
         local_mail.initialize(db, USER)
+        from backend import concert
+        concert.initialize(db)
         import_demo_transactions(db, USER)
         charges = gym_recurrence(db, USER)
         if not charges:
