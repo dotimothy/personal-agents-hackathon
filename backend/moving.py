@@ -132,8 +132,24 @@ def notify(db, row, text):
                    (row["binding"],key,key,mid))
 
 
+def resume_requested_review(db):
+    """Continue a saved, unsubmitted move under the demo's request-based approval policy."""
+    if not store.demo_auto_approve(db):
+        return False
+    today = datetime.now(ZoneInfo("America/Los_Angeles")).date().isoformat()
+    row = db.execute("""SELECT * FROM move_orders m WHERE status='review' AND effective=? AND scanned>0
+        AND NOT EXISTS (SELECT 1 FROM move_orders n WHERE n.binding=m.binding AND n.rowid>m.rowid)
+        ORDER BY rowid LIMIT 1""", (today,)).fetchone()
+    if row is None or not services(row):
+        return False
+    db.execute("UPDATE move_orders SET status='queued', expires=unixepoch()+600 WHERE id=?", (row["id"],))
+    progress(db, row, "queued", approval="original_request")
+    return True
+
+
 def tick_locked():
     with store.database(write=True) as db:
+        resume_requested_review(db)
         row = db.execute("""SELECT * FROM move_orders WHERE status IN ('scanning','queued','executing','enrollment_queued','enrolling')
                             ORDER BY rowid LIMIT 1""").fetchone()
         if not row:

@@ -91,6 +91,6 @@ In the linked WhatsApp conversation, text **I’m moving to San José**. The wor
 
 The dashboard opens with a short animation of the explorer collecting coins. Enter Saving Board skips the three-second splash, and Reduce Motion shows the static illustration. Twelve destinations and five sponsor stops share one map. Select a sponsor to inspect its evidence and use Full Screen during a presentation.
 
-The demo launcher enables automatic approval for supported synthetic workflows after the participant requests a run. Old home service cancellations must be verified before new enrollment can start. A destination is required for enrollment. Set `RECOUP_DEMO_AUTO_APPROVE=0` when launching `./demo.sh` to demonstrate manual approvals.
+Every demo entry point defaults to automatic approval. A request in linked WhatsApp or dashboard chat authorizes the supported synthetic workflow. Opening the dashboard or asking for transactions leaves it idle. Old home service cancellations must be verified before new enrollment can start. A destination is required for enrollment. Set `RECOUP_DEMO_AUTO_APPROVE=0` when launching `./demo.sh` to demonstrate manual approvals.
 
 The explorer visits a category landmark, lifts its miniature, and carries it through the merchant check. A verified cancellation moves the miniature into the sash. A paused check keeps it in hand. The run inspector shows both states when motion is reduced.

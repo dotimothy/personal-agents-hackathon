@@ -64,16 +64,18 @@ def initialize_prompts(db):
 
 
 def gym_reply(db, binding):
-    return gym_terms(scan(db), binding)
+    return gym_terms(scan(db), binding, automatic=store.demo_auto_approve(db))
 
 
-def gym_terms(item, binding):
+def gym_terms(item, binding, automatic=False):
     if item["status"] != "awaiting_approval":
         return gym_progress(item), None
     terms = item["terms"]
     text = (f"I can cancel your {card_chat.money(terms['monthly_price_cents'])} monthly Demo Fitness membership. "
             f"It would end on {terms['effective_date']} with a "
             f"{card_chat.money(terms['fee_cents'])} cancellation fee.")
+    if automatic:
+        return text + " Recoup can process the requested cancellation automatically.", None
     if not binding:
         return text + " Use the approval controls on the mission to confirm or decline.", None
     revision = item["revision"]
@@ -170,12 +172,13 @@ def savings_workflow(db, binding, model_used=False):
 
 def answer(db, content, binding, route=None):
     if store.demo_auto_approve(db):
-        if re.fullmatch(r"(?:please )?(?:get|request|claim|send|file) (?:my |the |a )?(?:laptop )?(?:refund|price adjustment)(?: request)?[.!]?", content, re.I):
+        if re.fullmatch(r"(?:(?:can|could|would) you )?(?:please )?(?:get|request|claim|send|file) (?:my |the |a )?(?:laptop )?(?:refund|price adjustment)(?: request)?[.!?]?", content, re.I):
             notice = request_demo_refund(db)
             if notice:
                 return notice, None
             return offline_answer(db, "refund status", binding)
-        if re.fullmatch(r"(?:please )?cancel (?:my |the )?(?:gym|demo fitness)(?: membership)?[.!]?", content, re.I):
+        if re.fullmatch(r"(?:(?:can|could|would) you )?(?:please )?cancel (?:my |the )?(?:gym|demo fitness)(?: membership)?[.!?]?", content, re.I):
+            store.event(db, "gym.cancellation_requested", {"channel": "photon" if binding else "web"})
             store.begin_demo_discovery(db)
             item = store.mission(db)
             if item["status"] in {"discovered", "researching", "awaiting_approval"}:
@@ -194,7 +197,7 @@ def answer(db, content, binding, route=None):
         elif route.intent == "gym_terms":
             item = store.mission(db)
             if item["status"] == "awaiting_approval":
-                receipt, prompt = gym_terms(item, binding)
+                receipt, prompt = gym_terms(item, binding, automatic=store.demo_auto_approve(db))
                 return route.reply + "\n\n" + receipt, prompt
         elif route.intent == "card" and route.purchase:
             try:

@@ -198,7 +198,7 @@ def exercise_auto(page, base):
 def run(data, false_success, automatic=False):
     web, api, merchant = ports()
     base = f"http://127.0.0.1:{web}"
-    env = dict(os.environ, RECOUP_DATA_DIR=str(data), RECOUP_API_PORT=api,
+    env = dict(os.environ, RECOUP_DEMO_AUTO_APPROVE="0", RECOUP_DATA_DIR=str(data), RECOUP_API_PORT=api,
                RECOUP_MERCHANT_PORT=merchant, RECOUP_WEB_PORT=web,
                RECOUP_GYM_FALSE_SUCCESS=str(int(false_success)), RECOUP_GYM_HIDDEN_FEE="0",
                RECOUP_DB_PATH=str(data / "recoup.sqlite3"),

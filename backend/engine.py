@@ -145,7 +145,10 @@ def tick(adapter):
         with store.database(write=True) as db:
             row = store.current(db)
             if row["status"] == "awaiting_approval" and store.demo_auto_approve(db):
-                decide(db, row["revision"], True, demo=True)
+                requested = db.execute("""SELECT 1 FROM events WHERE user_id=? AND
+                    type IN ('savings.requested','gym.cancellation_requested') LIMIT 1""", (store.USER,)).fetchone()
+                if requested:
+                    decide(db, row["revision"], True, demo=True)
                 return
         if row["status"] not in actions:
             return

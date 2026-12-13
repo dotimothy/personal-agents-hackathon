@@ -161,7 +161,7 @@ class MovePlan(BaseModel):
 class Dashboard(BaseModel):
     move_plan: MovePlan | None = None
     cancellation_frames: list[BrowserFrame] = Field(default_factory=list)
-    demo_auto_approve: bool = False
+    demo_auto_approve: bool = True
     demo_invitation: Literal["pending", "sending", "accepted", "paused"] | None = None
     savings_run: SavingsRun | None = None
     last_chat_provider: str | None = None

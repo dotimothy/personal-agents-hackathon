@@ -106,12 +106,14 @@ def initialize():
         rewards.initialize(db, USER)
         local_mail.initialize(db, USER)
         import_demo_transactions(db, USER)
-        waiting = os.getenv("RECOUP_DEMO_WAIT") == "1"
+        waiting = os.getenv("RECOUP_DEMO_WAIT") == "1" or demo_auto_approve(db)
         stamp = now()
         created = db.execute(
             "INSERT OR IGNORE INTO mission(id,status,revision,created_at,updated_at) VALUES(?,?,?,?,?)",
             (MISSION, "waiting" if waiting else "discovered", 1, stamp, stamp),
         ).rowcount
+        if created:
+            set_demo_auto_approve(db, demo_auto_approve(db))
         if created and not waiting:
             record_gym_discovery(db)
 
@@ -120,7 +122,17 @@ def demo_auto_approve(db):
     setting = db.execute("""SELECT json_extract(payload,'$.enabled') FROM events
                             WHERE user_id=? AND type='demo.auto_approval'
                             ORDER BY event_id DESC LIMIT 1""", (USER,)).fetchone()
-    return bool(setting and setting[0])
+    if setting is not None:
+        return bool(setting[0])
+    return os.getenv("RECOUP_DEMO_AUTO_APPROVE", "1") == "1"
+
+
+def set_demo_auto_approve(db, enabled):
+    """Record the policy so the dashboard, worker and gateway share the same setting."""
+    prior = db.execute("""SELECT json_extract(payload,'$.enabled') FROM events WHERE
+        user_id=? AND type='demo.auto_approval' ORDER BY event_id DESC LIMIT 1""", (USER,)).fetchone()
+    if prior is None or bool(prior[0]) != enabled:
+        event(db, "demo.auto_approval", {"enabled": enabled})
 
 
 def record_gym_discovery(db):

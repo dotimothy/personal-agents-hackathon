@@ -89,6 +89,7 @@ def test_invitation_then_signed_reply_starts_run(tmp_path, monkeypatch):
 def test_launcher_reuses_gateway_and_waits_for_captured_send(tmp_path, monkeypatch, capsys):
     import io
     import json
+    monkeypatch.delenv("RECOUP_DEMO_AUTO_APPROVE", raising=False)
     monkeypatch.setenv("RECOUP_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("RECOUP_DB_PATH", str(tmp_path / "recoup.sqlite3"))
     monkeypatch.setenv("RECOUP_DEMO_WAIT", "1")
@@ -181,12 +182,16 @@ def test_demo_auto_approval_verifies_synthetic_workflows(portal, tmp_path, monke
     from backend import gym_browser, moving
     from backend.integrations import local_mail
     monkeypatch.setenv("RECOUP_DB_PATH", str(tmp_path / "demo.sqlite3"))
-    monkeypatch.setenv("RECOUP_DEMO_WAIT", "1")
+    monkeypatch.delenv("RECOUP_DEMO_AUTO_APPROVE", raising=False)
+    monkeypatch.delenv("RECOUP_DEMO_WAIT", raising=False)
     monkeypatch.setenv("RECOUP_PROVIDERS", "0")
     store.initialize()
     with store.database(write=True) as db:
+        assert store.demo_auto_approve(db)
         gateway.initialize(db)
-    demo.enqueue(CONFIG, "Demo invitation", auto_approve=True)
+        conversation.respond(db, "What are my transactions?", channel="photon", photon_identity="fixture")
+        assert store.current(db)["status"] == "waiting"
+    demo.enqueue(CONFIG, "Demo invitation")
     with portal():
         engine.tick(gym_browser)
         with store.database(write=True) as db:
@@ -200,13 +205,35 @@ def test_demo_auto_approval_verifies_synthetic_workflows(portal, tmp_path, monke
             engine.tick(gym_browser)
         with store.database(write=True) as db:
             assert store.current(db)["status"] == "completed"
-            conversation.respond(db, "I'm moving to a new place")
+            conversation.respond(db, "I'm moving to a new place", channel="photon", photon_identity="fixture")
+            store.set_demo_auto_approve(db, False)
         moving.tick()
+        with store.database(write=True) as db:
+            assert moving.latest(db)["status"] == "review"
+            store.set_demo_auto_approve(db, True)
         moving.tick()
         with store.database(write=True) as db:
             assert moving.latest(db)["status"] == "old_cancelled"
-            conversation.respond(db, "San José")
+            conversation.respond(db, "San José", channel="photon", photon_identity="fixture")
             assert moving.latest(db)["status"] == "enrollment_queued"
         moving.tick()
         with store.database() as db:
             assert moving.latest(db)["status"] == "completed"
+
+
+def test_linked_cancellation_skips_manual_review_by_default(tmp_path, monkeypatch):
+    from backend import moving
+    monkeypatch.setenv("RECOUP_DB_PATH", str(tmp_path / "whatsapp.sqlite3"))
+    monkeypatch.delenv("RECOUP_DEMO_AUTO_APPROVE", raising=False)
+    monkeypatch.setenv("RECOUP_PROVIDERS", "0")
+    store.initialize()
+    with store.database(write=True) as db:
+        conversation.respond(db, "What are my transactions?", channel="photon", photon_identity="fixture")
+        assert moving.latest(db) is None
+        conversation.respond(db, "Cancel my old home services", channel="photon", photon_identity="fixture")
+    moving.tick()
+    with store.database() as db:
+        plan = moving.latest(db)
+        assert plan["channel"] == "photon" and plan["status"] == "queued"
+        assert [step["status"] for step in plan["timeline"]] == ["scanning", "queued"]
+        assert store.current(db)["status"] == "waiting"

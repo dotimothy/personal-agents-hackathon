@@ -57,7 +57,7 @@ def transaction_message(rows, invitation=None):
     return "\n".join([heading, *lines, "", "Reply “save me money” and I’ll start checking your bills. You can follow the run on the Saving Board. Moving today? Reply “San José” to review old home services for cancellation."])
 
 
-def enqueue(config, message, *, auto_approve=False):
+def enqueue(config, message, *, auto_approve=None):
     binding = photon_gateway.identity(config)
     with store.database(write=True) as db:
         if (store.current(db)["status"] != "waiting" or savings_activity.latest(db) is not None
@@ -65,8 +65,7 @@ def enqueue(config, message, *, auto_approve=False):
             raise RuntimeError("Start a fresh demo before sending the invitation.")
         pending = db.execute("""SELECT message_id FROM photon_replies WHERE binding=? AND message_id LIKE 'demo-start:%'
                                 AND state IN ('pending','sending','accepted') ORDER BY reply_id DESC LIMIT 1""", (binding,)).fetchone()
-        if store.demo_auto_approve(db) != auto_approve:
-            store.event(db, "demo.auto_approval", {"enabled": auto_approve})
+        store.set_demo_auto_approve(db, store.demo_auto_approve(db) if auto_approve is None else auto_approve)
         if pending:
             return pending[0]
         key = "demo-start:" + uuid4().hex
