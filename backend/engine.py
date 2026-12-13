@@ -12,7 +12,7 @@ class Conflict(Exception):
     pass
 
 
-def decide(db, revision, approve):
+def decide(db, revision, approve, *, standing=False):
     row = store.current(db)
     if row["revision"] != revision or row["status"] != "awaiting_approval":
         raise Conflict("The mission has changed. Review the current terms.")
@@ -25,7 +25,10 @@ def decide(db, revision, approve):
         ).lastrowid
         db.execute("UPDATE mission SET approval_id=? WHERE id=?", (approval, store.MISSION))
         store.transition(db, "queued", "mission.approved")
-        store.message(db, "assistant", "You approved the Demo Fitness cancellation. I’ll check the terms again before submitting it.")
+        if standing:
+            store.message(db, "assistant", "Your standing permission covers the unused Demo Fitness membership. I’ll confirm its terms before submitting.")
+        else:
+            store.message(db, "assistant", "You approved the Demo Fitness cancellation. I’ll check the terms again before submitting it.")
     else:
         store.transition(db, "rejected", "mission.rejected")
         store.message(db, "assistant", "You declined the cancellation. Your demo membership will stay as it is.")
@@ -73,7 +76,12 @@ def submit(adapter):
     with store.database(write=True) as db:
         row = store.current(db)
         approval = db.execute("SELECT * FROM approvals WHERE id=?", (row["approval_id"],)).fetchone()
-        valid = (approval and approval["user_id"] == store.USER and approval["account"] == store.ACCOUNT
+        # A concurrent revocation may have returned the mission to manual review
+        # while the independent read was in flight.
+        if row["status"] != "queued":
+            return
+        from backend import auto_mode
+        valid = (approval and auto_mode.can_submit(db, approval) and approval["user_id"] == store.USER and approval["account"] == store.ACCOUNT
                  and approval["action"] == "cancel_subscription" and approval["mission_id"] == store.MISSION
                  and approval["revision"] + 1 == row["revision"]
                  and datetime.fromisoformat(approval["expires_at"]) > datetime.now(UTC))

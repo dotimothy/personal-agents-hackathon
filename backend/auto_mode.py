@@ -1,0 +1,193 @@
+"""Opt-in local scans and narrowly scoped, revocable gym cancellation authority."""
+import json
+from datetime import UTC, datetime, timedelta
+
+from backend import deal_scan, engine, store
+
+SCAN_INTERVAL = timedelta(minutes=5)
+PERMISSION_LIFETIME = timedelta(hours=24)
+MIN_UNUSED_DAYS = 60
+MERCHANT = "Demo Fitness"
+
+
+def initialize(db):
+    deal_scan.initialize(db)
+    db.execute("""CREATE TABLE IF NOT EXISTS auto_permissions (
+        id INTEGER PRIMARY KEY, user_id TEXT NOT NULL, mission_id TEXT NOT NULL,
+        account TEXT NOT NULL, merchant TEXT NOT NULL, action TEXT NOT NULL,
+        mission_revision INTEGER NOT NULL, terms TEXT NOT NULL, min_unused_days INTEGER NOT NULL,
+        granted_at TEXT NOT NULL, expires_at TEXT NOT NULL, revoked_at TEXT
+    )""")
+    db.execute("""CREATE TABLE IF NOT EXISTS auto_settings (
+        user_id TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 0, revision INTEGER NOT NULL DEFAULT 1,
+        permission_id INTEGER REFERENCES auto_permissions(id), last_scan_at TEXT, next_scan_at TEXT
+    )""")
+    db.execute("""CREATE TABLE IF NOT EXISTS auto_approvals (
+        approval_id INTEGER PRIMARY KEY REFERENCES approvals(id), permission_id INTEGER NOT NULL REFERENCES auto_permissions(id),
+        usage_evidence TEXT NOT NULL
+    )""")
+    db.execute("""CREATE TABLE IF NOT EXISTS auto_notified_deals (
+        user_id TEXT NOT NULL, deal_id TEXT NOT NULL, summary TEXT NOT NULL,
+        PRIMARY KEY(user_id, deal_id)
+    )""")
+    db.execute("INSERT OR IGNORE INTO auto_settings(user_id) VALUES(?)", (store.USER,))
+
+
+def _settings(db):
+    return db.execute("SELECT * FROM auto_settings WHERE user_id=?", (store.USER,)).fetchone()
+
+
+def _permission(db, settings):
+    return db.execute("SELECT * FROM auto_permissions WHERE id=? AND user_id=?",
+                      (settings["permission_id"], store.USER)).fetchone()
+
+
+def _active(permission):
+    return permission and permission["revoked_at"] is None and datetime.fromisoformat(permission["expires_at"]) > datetime.now(UTC)
+
+
+def _armed(db, settings, permission):
+    if not settings["enabled"] or not _active(permission):
+        return False
+    mission = store.current(db)
+    if mission["terms"] != permission["terms"]:
+        return False
+    if mission["status"] == "awaiting_approval":
+        return mission["revision"] == permission["mission_revision"]
+    if mission["status"] == "queued":
+        return db.execute("SELECT 1 FROM auto_approvals WHERE approval_id=? AND permission_id=?",
+                          (mission["approval_id"], permission["id"])).fetchone() is not None
+    return False
+
+
+def state(db):
+    settings = _settings(db)
+    permission = _permission(db, settings)
+    enabled = bool(settings["enabled"])
+    active = _armed(db, settings, permission)
+    scope = None
+    if active:
+        terms = json.loads(permission["terms"])
+        scope = {key: permission[key] for key in (
+            "user_id", "mission_id", "account", "merchant", "action", "mission_revision", "min_unused_days", "expires_at"
+        )}
+        scope.update(max_fee_cents=terms["fee_cents"], monthly_price_cents=terms["monthly_price_cents"],
+                     effective_date=terms["effective_date"])
+    status = "off"
+    if enabled:
+        status = "scanning_and_cancellation" if active else "scanning_only"
+    return dict(enabled=enabled, allow_gym_cancel=active, revision=settings["revision"],
+                expires_at=permission["expires_at"] if active else None,
+                last_scan_at=settings["last_scan_at"], next_scan_at=settings["next_scan_at"], status=status,
+                scope=scope, **deal_scan.latest(db, store.USER))
+
+
+def configure(db, values):
+    settings = _settings(db)
+    if type(values.get("revision")) is not int or values["revision"] != settings["revision"]:
+        raise engine.Conflict("Auto Mode changed. Review its current settings.")
+    enabled, allow = values.get("enabled"), values.get("allow_gym_cancel")
+    if type(enabled) is not bool or type(allow) is not bool or (allow and not enabled):
+        raise ValueError("Enable scanning to grant a gym cancellation permission.")
+    current = _permission(db, settings)
+    if enabled == bool(settings["enabled"]) and allow == _armed(db, settings, current) and (allow or not current):
+        return state(db)
+    mission = store.current(db)
+    linked = db.execute("SELECT permission_id FROM auto_approvals WHERE approval_id=?",
+                        (mission["approval_id"],)).fetchone()
+    stamp = store.now()
+    if current:
+        # The executing transition commits the write intent before opening the
+        # merchant confirmation page. A revocation cannot recall that operation.
+        if linked and linked[0] == current["id"] and mission["status"] == "executing":
+            store.message(db, "assistant", "Your standing permission has ended. The previously authorized cancellation was already dispatched for submission. I’ll check its outcome.")
+        db.execute("UPDATE auto_permissions SET revoked_at=? WHERE id=?", (stamp, current["id"]))
+        if linked and linked[0] == current["id"] and mission["status"] == "queued":
+            db.execute("UPDATE mission SET approval_id=NULL WHERE id=?", (store.MISSION,))
+            store.transition(db, "awaiting_approval", "mission.awaiting_approval")
+            store.message(db, "assistant", "The standing permission was withdrawn before submission. Review the membership to approve it manually.")
+    permission_id = None
+    if allow:
+        revision = values.get("mission_revision")
+        if (mission["status"] != "awaiting_approval" or type(revision) is not int or revision != mission["revision"]
+                or not mission["terms"] or json.loads(mission["terms"]).get("fee_cents") != 0):
+            raise engine.Conflict("Review the current fee-free gym cancellation terms before granting permission.")
+        expires = (datetime.now(UTC) + PERMISSION_LIFETIME).isoformat()
+        permission_id = db.execute(
+            """INSERT INTO auto_permissions(user_id,mission_id,account,merchant,action,mission_revision,
+                    terms,min_unused_days,granted_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?,?)""",
+            (store.USER, store.MISSION, store.ACCOUNT, MERCHANT, "cancel_subscription", revision,
+             mission["terms"], MIN_UNUSED_DAYS, stamp, expires),
+        ).lastrowid
+    db.execute("""UPDATE auto_settings SET enabled=?,permission_id=?,revision=revision+1,next_scan_at=?
+                  WHERE user_id=?""", (enabled, permission_id, stamp if enabled else None, store.USER))
+    store.event(db, "auto_mode.configured", {"enabled": enabled, "allow_gym_cancel": allow})
+    return state(db)
+
+
+def _eligible(permission, usage, terms, revision):
+    return bool(_active(permission)
+                and permission["user_id"] == store.USER and permission["mission_id"] == store.MISSION
+                and permission["merchant"] == MERCHANT and permission["account"] == store.ACCOUNT
+                and permission["action"] == "cancel_subscription" and permission["mission_revision"] == revision
+                and terms and json.loads(terms) == json.loads(permission["terms"]) and json.loads(terms)["fee_cents"] == 0
+                and usage and usage.get("eligible") is True and usage.get("merchant") == MERCHANT
+                and usage.get("account_id") == store.ACCOUNT and usage.get("as_of") == deal_scan.DEMO_DATE.isoformat()
+                and type(usage.get("unused_days")) is int and usage["unused_days"] >= MIN_UNUSED_DAYS
+                and usage.get("threshold_days") == MIN_UNUSED_DAYS and usage.get("evidence"))
+
+
+def can_submit(db, approval):
+    """For standing approvals, reread the usage fixture and current authorization at dispatch."""
+    link = db.execute("SELECT permission_id FROM auto_approvals WHERE approval_id=?", (approval["id"],)).fetchone()
+    if not link:
+        return True  # Explicit, one-time manual approval is checked by engine.submit.
+    settings = _settings(db)
+    if not settings["enabled"] or settings["permission_id"] != link[0]:
+        return False
+    usage = deal_scan.scan(db, store.USER)["usage"]
+    return _eligible(_permission(db, settings), usage, approval["terms"], approval["revision"])
+
+
+def _notify_deals(db, deals):
+    for deal in deals:
+        summary = (f"I found a plan from {deal['merchant']} for "
+                   f"${deal['offer_monthly_cents']/100:.2f} a month, down from ${deal['current_monthly_cents']/100:.2f}. "
+                   f"That could save ${deal['estimated_annual_savings_cents']/100:.2f} per year.")
+        changed = db.execute(
+            """INSERT INTO auto_notified_deals VALUES(?,?,?)
+               ON CONFLICT(user_id,deal_id) DO UPDATE SET summary=excluded.summary
+               WHERE auto_notified_deals.summary != excluded.summary""",
+            (store.USER, deal["id"], summary),
+        ).rowcount
+        if changed:
+            message_id = store.message(db, "assistant", summary)
+            store.event(db, "message.created", {"message_id": message_id, "deal_id": deal["id"]})
+
+
+def tick():
+    # The common (off / not due) case takes only a read lock. The transaction
+    # below rechecks eligibility, so racing processes cannot perform two scans.
+    with store.database() as db:
+        settings = _settings(db)
+        if not settings["enabled"] or settings["next_scan_at"] > store.now():
+            return False
+    with store.database(write=True) as db:
+        settings = _settings(db)
+        stamp = datetime.now(UTC)
+        if not settings["enabled"] or datetime.fromisoformat(settings["next_scan_at"]) > stamp:
+            return False
+        result = deal_scan.scan(db, store.USER)
+        _notify_deals(db, result["deals"])
+        db.execute("UPDATE auto_settings SET last_scan_at=?,next_scan_at=? WHERE user_id=?",
+                   (stamp.isoformat(), (stamp + SCAN_INTERVAL).isoformat(), store.USER))
+        permission = _permission(db, settings)
+        mission = store.current(db)
+        usage = result["usage"]
+        if mission["status"] == "awaiting_approval" and _eligible(permission, usage, mission["terms"], mission["revision"]):
+            store.evidence(db, "Demo Fitness Attendance Records", usage["evidence"], usage["as_of"])
+            approved = engine.decide(db, mission["revision"], True, standing=True)
+            db.execute("INSERT INTO auto_approvals VALUES(?,?,?)",
+                       (approved["authorization_id"], permission["id"], json.dumps(usage)))
+        store.event(db, "auto_mode.scanned", {"deals_found": len(result["deals"])})
+        return True
