@@ -171,7 +171,7 @@ dialog.demo-splash[open] {
 .explorer-inventory ul { display: flex; flex-wrap: wrap; gap: 4px 8px; margin: 0; padding: 0; list-style: none; font-size: 13px; }
 .map-place[data-piece="carrying"] svg { background: #ffdc83; }
 .map-place[data-piece="pocketed"] span { background: #deebd6; }
-.board-layout .explorer[data-reduced="false"] { transition: left 650ms ease-out, top 650ms ease-out; }
+
 .fallback-piece {
   --at-x: var(--x); --at-y: var(--y); --origin-x: var(--from-x); --origin-y: var(--from-y);
   position: absolute; z-index: 3; pointer-events: none; display: grid; place-items: center;
@@ -209,3 +209,4 @@ dialog.demo-splash[open] {
 .map-stop[data-live="true"]::after { content: ""; position: absolute; right: -4px; top: -4px; width: 10px; height: 10px; background: gold; border-radius: 50%; border: 2px solid #345740; }
 .request-outcome { display: grid; gap: 4px; }
 .request-outcome b { margin: 3px 0; color: #245434; }
+.map-place[data-walking-to="true"] { outline: 3px solid #efb544; outline-offset: 3px; }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CreditCard, Pencil, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, Gift, CreditCard, Pencil, Plus, Trash2 } from "lucide-react";
 import {
   label,
   money,
@@ -112,10 +112,12 @@ async function readWallet(): Promise<Wallet> {
 }
 
 export function MyCards({
+  onReturn,
   lastMessageId,
   earned,
   additional,
 }: {
+  onReturn?: () => void;
   lastMessageId?: number;
   earned?: number;
   additional?: number;
@@ -291,9 +293,10 @@ export function MyCards({
           </button>
         </div>
       )}
+      {onReturn && <button className="wallet-return text-button" onClick={onReturn}><ArrowLeft size={16} />Back To Rewards Center</button>}
       <section className="wallet-hero">
         <div className="wallet-hero-mark">
-          <CreditCard aria-hidden="true" />
+          <Gift aria-hidden="true" style={{viewTransitionName:"rewards-emblem"}} />
         </div>
         <div>
           <h2>Smart Card Selection</h2>
@@ -304,53 +307,7 @@ export function MyCards({
         </div>
       </section>
       <div className="wallet-columns">
-        <section className="panel">
-          <div className="section-heading">
-            <h2>Compare Your Cards</h2>
-          </div>
-          <form
-            className="compare-form"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void compare();
-            }}
-          >
-            <label>
-              Purchase Amount (USD)
-              <input
-                inputMode="decimal"
-                value={amount}
-                maxLength={12}
-                onChange={(e) => { setAmount(e.target.value); setSelectedId(""); }}
-                required
-              />
-            </label>
-            <label>
-              Purchase Category
-              <select
-                value={category}
-                onChange={(e) => { setCategory(e.target.value); setSelectedId(""); }}
-              >
-                <option value="">Unknown</option>
-                {["electronics", "groceries", "dining", "travel", "gas", "other"].map(
-                  (c) => (
-                    <option key={c} value={c}>
-                      {label(c)}
-                    </option>
-                  ),
-                )}
-              </select>
-            </label>
-            <button className="primary" disabled={busy || !cards.length}>
-              Compare Cards
-            </button>
-          </form>
-          {quote && <QuoteResult quote={quote} />}
-          {wallet && !cards.length && (
-            <p className="wallet-note">Add a card to compare rewards.</p>
-          )}
-        </section>
-        <section className="panel">
+        <section className="panel wallet-hand">
           <div className="section-heading">
             <h2>Your Wallet</h2>
             {products.length > 0 && editor !== "new" && (
@@ -427,6 +384,52 @@ export function MyCards({
               </li>
             ))}
           </ul>
+        </section>
+        <section className="panel wallet-comparison">
+          <div className="section-heading">
+            <h2>Compare Your Cards</h2>
+          </div>
+          <form
+            className="compare-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void compare();
+            }}
+          >
+            <label>
+              Purchase Amount (USD)
+              <input
+                inputMode="decimal"
+                value={amount}
+                maxLength={12}
+                onChange={(e) => { setAmount(e.target.value); setSelectedId(""); }}
+                required
+              />
+            </label>
+            <label>
+              Purchase Category
+              <select
+                value={category}
+                onChange={(e) => { setCategory(e.target.value); setSelectedId(""); }}
+              >
+                <option value="">Unknown</option>
+                {["electronics", "groceries", "dining", "travel", "gas", "other"].map(
+                  (c) => (
+                    <option key={c} value={c}>
+                      {label(c)}
+                    </option>
+                  ),
+                )}
+              </select>
+            </label>
+            <button className="primary" disabled={busy || !cards.length}>
+              Compare Cards
+            </button>
+          </form>
+          {quote && <QuoteResult key={quote.id} quote={quote} />}
+          {wallet && !cards.length && (
+            <p className="wallet-note">Add a card to compare rewards.</p>
+          )}
         </section>
       </div>
       <section className="panel">

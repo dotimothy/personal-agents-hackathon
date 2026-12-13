@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { motion } from "framer-motion";
 import { MessageFeed, OperationLog } from "./request-activity";
 import { BoardTerrain } from "./board-terrain";
 import { MerchantView } from "./merchant-view";
@@ -40,16 +41,24 @@ const spaces = [
   { name: "Shopping District", icon: ShoppingBag, point: [37, 57, 17, 49] },
   { name: "Gym", icon: Dumbbell, point: [12, 42, 17, 29] },
 ];
-const landmarks = spaces.map(space => space.point);
+export const boardLandmarks = spaces.map(space => space.point);
 const stops = [[25,31,48,25], [48,32,53,38], [60,49,48,50], [55,66,51,64], [26,71,48,79]];
 const position = ([x, y, mobileX, mobileY]: number[]) => ({
   "--x": x + "%", "--y": y + "%", "--mx": mobileX + "%", "--my": mobileY + "%",
 } as CSSProperties);
-export function Board({ mission, data, disabled, start, reduced, select }: {
+export function Board({ mission, data, disabled, start, reduced, select, returnToRewards }: {
   mission?: Mission; data: Dashboard | null; disabled: boolean; start: () => Promise<void>;
-  reduced: boolean; select: (name: string) => void;
+  returnToRewards: boolean; reduced: boolean; select: (name: string) => void;
 }) {
   const panel = useRef<HTMLElement>(null);
+  const [restingStop, setRestingStop] = useState<string | null>(returnToRewards ? "Rewards Center" : null);
+  const [zooming, setZooming] = useState(false);
+  const [drawer, setDrawer] = useState<"closed" | "hover" | "open">("closed");
+  const handle = useRef<HTMLButtonElement>(null);
+  const closeDrawer = () => {
+    setDrawer("closed");
+    handle.current?.focus({preventScroll:true});
+  };
   const [expanded, setExpanded] = useState(false);
   async function toggleFullScreen() {
     if (expanded && document.fullscreenElement) await document.exitFullscreen();
@@ -71,6 +80,7 @@ export function Board({ mission, data, disabled, start, reduced, select }: {
     window.addEventListener("keydown", onKey);
     return () => { window.removeEventListener("keydown", onKey); document.body.style.overflow = previous; };
   }, [expanded]);
+  const [destination, setDestination] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const [pinned, setPinned] = useState<number | null>(null);
   const entries = data?.board_requests ?? [];
@@ -108,31 +118,37 @@ export function Board({ mission, data, disabled, start, reduced, select }: {
     : incoming ? (entry.state === "received" ? "Photon" : "OpenAI")
     : moveStage ? (move?.status === "scanning" ? "smol Machines" : "Notte") : currentSponsor;
   const location = incoming || (replay && !entry?.workflow) ? "Your Home" : moveStage ? moveStage[1] : followMerchant ? (mission?.status === "completed" ? "Your Vault" : "Gym") : state.location;
-  const activeSpace = spaces.find(space => space.name === location)!;
+  const activeSpace = spaces.find(space => space.name === (destination ?? restingStop ?? location))!;
   const activeLabel = replay && !record && !incoming ? "Opening Request" : incoming ? (entry.state === "received" ? "Message Received" : "Routing Request") : replay && !entry?.workflow ? "Message Answered" : moveStage ? moveStage[0] : followMerchant && mission ? label(mission.current_action) : starting ? "Starting Scan" : state.title;
-  const focusEvidence = () => {
-    document.getElementById("live-savings-run")?.focus();
-  };
+  const focusEvidence = useCallback(() => {
+    setDrawer("open");
+    requestAnimationFrame(() => document.getElementById("live-savings-run")?.focus());
+  }, []);
+  useEffect(() => {
+    window.addEventListener("recoup:show-run", focusEvidence);
+    return () => window.removeEventListener("recoup:show-run", focusEvidence);
+  }, [focusEvidence]);
+  const arrive = useCallback(() => {
+    if (!destination) return;
+    if (destination === "Rewards Center" && !reduced) { setZooming(true); return; }
+    if (destination === "Opportunity Hub" && run) focusEvidence();
+    else select(destination);
+    setDestination(null);
+  }, [destination, reduced, run, select, focusEvidence]);
+  useEffect(() => {
+    if (!zooming) return;
+    const timer = window.setTimeout(() => select("Rewards Center"), reduced ? 0 : 360);
+    return () => window.clearTimeout(timer);
+  }, [zooming, reduced, select]);
   return (
-    <section ref={panel} aria-label="Saving Board" className="panel board-panel" data-expanded={expanded}>
+    <section id="playable-board" tabIndex={-1} ref={panel} aria-label="Saving Board" className="panel board-panel" data-expanded={expanded}>
       <div className="section-heading">
-        <h1>Saving Board</h1>{data?.demo_auto_approve && <span className="approval-flag">Demo Auto-Approval On</span>}
+        <h1>Saving Board</h1>{expanded && <button className="quiet" onClick={() => void toggleFullScreen()}><Minimize2 size={16} />Exit Full Screen</button>}{data?.demo_auto_approve && <span className="approval-flag">Demo Auto-Approval On</span>}
       </div>
-      <MessageFeed detail={record} entries={entries} selected={pinned} choose={setPinned} />
-      <div className="board-flow">
-        <div role="status"><b>{activeLabel}</b><p>{incoming || (replay && !entry?.workflow) ? entry?.content : moveStage ? moveStage[2] : followMerchant ? "Follow the Demo Fitness cancellation in Agent Missions." : state.detail}</p></div>
-        <button className="primary" disabled={disabled || starting || Boolean(run && !run.finished_at)} onClick={async () => {
-          setPinned(null);
-          setStarting(true);
-          try { await start(); } finally { setStarting(false); }
-        }}>{starting ? "Starting Scan" : run && !run.finished_at ? "Scan In Progress" : "Save Me Money"}</button>
-        <button className="quiet board-expand" aria-pressed={expanded} onClick={() => void toggleFullScreen()}>
-          {expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}{expanded ? "Exit Full Screen" : "Full Screen"}
-        </button>
-      </div>
+
       <div className="board-layout">
-        <div className="frame"><div className="board"><div className="meadow">
-          <BoardTerrain pieces={pieces} landmarks={landmarks} point={[activeSpace.point[0]+2, activeSpace.point[1]+6]} mobilePoint={[activeSpace.point[2]+4, activeSpace.point[3]+5]} reduced={reduced} />
+        <div className="map-sheet"><div className="frame"><div className="board"><motion.div className="meadow" data-zooming={zooming}>
+          <BoardTerrain pieces={pieces} landmarks={boardLandmarks} stop={spaces.indexOf(activeSpace)} visit={destination} onArrive={arrive} reduced={reduced} />
           <svg className="map-paths" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
             {[0, 2].map(offset => <g key={offset} className={offset ? "phone-path" : "wide-path"}>
               <polygon points={spaces.map(s => s.point.slice(offset,offset+2).join(",")).join(" ")} />
@@ -141,19 +157,40 @@ export function Board({ mission, data, disabled, start, reduced, select }: {
           </svg>
           {spaces.map(({name, icon: Icon, point}) => <button key={name} className="map-place" style={position(point)}
             data-piece={pieces.find(piece => piece.category === name)?.phase}
-            aria-label={name} aria-current={name === location ? "location" : undefined}
-            onClick={() => name === "Opportunity Hub" && run ? focusEvidence() : select(name)}>
-            <Icon size={20} aria-hidden="true"/><span>{name}</span>
+            data-walking-to={destination === name || undefined} aria-label={name} aria-current={name === location ? "location" : undefined}
+            onClick={() => { setZooming(false); setRestingStop(null); setDestination(name); }}>
+            <Icon size={20} aria-hidden="true" style={name === "Rewards Center" ? {viewTransitionName: "rewards-emblem"} : undefined}/><span>{name}</span>
           </button>)}
           {sponsors.map(({ name, icon: Icon }, i) => {
             const step = !moveStage && run?.steps.find(item => item.sponsor === name);
             return <button className="map-stop" data-live={incoming ? name === (entry.state === "received" ? "Photon" : "OpenAI") : step && step.status === "running"} key={name} style={position(stops[i])} aria-pressed={selected === name}
               aria-label={name + " · " + (step ? labels[step.status] : "Ready")} aria-controls="live-savings-run"
-              onClick={() => { chooseSponsor(name); if (window.matchMedia("(max-width: 760px)").matches) focusEvidence(); }}>
+              onClick={() => { chooseSponsor(name); focusEvidence(); }}>
               <Icon size={16} aria-hidden="true"/><span>{name}</span></button>;
           })}
-        </div></div></div>
-        <aside className="map-inspector" aria-label="Run Details">
+        </motion.div></div></div>
+        </div>
+        <div className="board-drawer" data-open={drawer !== "closed"}
+          onPointerEnter={e => { if (e.pointerType === "mouse") setDrawer(value => value === "closed" ? "hover" : value); }}
+          onPointerLeave={() => setDrawer(value => value === "hover" ? "closed" : value)}
+          onKeyDown={e => { if (e.key === "Escape") { e.stopPropagation(); closeDrawer(); } }}>
+          <button ref={handle} className="drawer-handle" aria-expanded={drawer !== "closed"} aria-controls="board-drawer-content"
+            onClick={() => setDrawer(value => value === "open" ? "closed" : "open")}>Board Details</button>
+          <aside id="board-drawer-content" className="map-inspector" aria-label="Run Details" inert={drawer === "closed"}>
+            <button className="drawer-close quiet" onClick={closeDrawer}>Close Details</button>
+            <MessageFeed detail={record} entries={entries} selected={pinned} choose={setPinned} />
+      <div className="board-flow">
+        <div role="status"><b>{activeLabel}</b><p>{incoming || (replay && !entry?.workflow) ? entry?.content : moveStage ? moveStage[2] : followMerchant ? "Follow the Demo Fitness cancellation in Agent Missions." : state.detail}</p></div>
+        <button className="primary" disabled={disabled || starting || Boolean(run && !run.finished_at)} onClick={async () => {
+          setPinned(null);
+          setRestingStop(null);
+          setStarting(true);
+          try { await start(); } finally { setStarting(false); }
+        }}>{starting ? "Starting Scan" : run && !run.finished_at ? "Scan In Progress" : "Save Me Money"}</button>
+        {!expanded && <button className="quiet board-expand" aria-pressed={expanded} onClick={() => void toggleFullScreen()}>
+          <Maximize2 size={16} />Full Screen
+        </button>}
+      </div>
           <div className="map-legend"><span>Destinations</span><span>Sponsor Technologies</span></div>
           {pieces.length > 0 && <section className="explorer-inventory" aria-label="Explorer Inventory" aria-live="polite">
             {(["carrying", "pocketed"] as const).map(phase => {
@@ -163,8 +200,8 @@ export function Board({ mission, data, disabled, start, reduced, select }: {
             })}
           </section>}
           {logError && <p role="status">Waiting to reconnect to the activity log.</p>}
-          {record && entry && <OperationLog entry={entry} detail={record} sponsor={selected} />}
           <SavingsActivity run={moveStage ? null : run} move={moveStage ? move : null} selected={selected} select={chooseSponsor} />
+          {record && entry && <OperationLog entry={entry} detail={record} sponsor={selected} />}
           {!replay && <MerchantView frames={data?.cancellation_frames ?? []} active={mission?.status === "executing" ||
             move?.status === "executing" || move?.status === "enrolling"} />}
       {move && moveStage && move.checked > 0 && <details open className="board-details">
@@ -175,6 +212,7 @@ export function Board({ mission, data, disabled, start, reduced, select }: {
         }</li>)}</ul>
       </details>}
         </aside>
+        </div>
       </div>
     </section>
   );

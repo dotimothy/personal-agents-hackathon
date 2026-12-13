@@ -63,37 +63,42 @@ def navigate_view(page, view):
     destination.click()
 
 
+def open_board_details(page):
+    handle = page.get_by_role("button", name="Board Details", exact=True)
+    if handle.get_attribute("aria-expanded") != "true":
+        handle.click()
+
+
+def close_board_details(page):
+    close = page.get_by_role("button", name="Close Details", exact=True)
+    if close.is_visible():
+        close.click()
+
+
 def check_mobile_layout(page):
     nav = page.get_by_role("navigation", name="Main Navigation", exact=True)
-    expect(page.locator(".rail-toggle")).to_be_hidden()
+    expect(page.locator(".chapter-nav")).to_be_hidden()
     expect(nav.get_by_role("button", name="Saving Board")).to_have_attribute("aria-current", "page")
     assert nav.get_by_role("button", name="Message Recoup").bounding_box()["height"] >= 44
     board = page.get_by_role("region", name="Saving Board", exact=True)
+    open_board_details(page)
     assert board.get_by_role("button", name="Save Me Money", exact=True).bounding_box()["height"] >= 44
     assert board.locator(".meadow").bounding_box()["width"] == board.locator(".board").bounding_box()["width"] - 2
     navigate_view(page, "Settings")
-    expect(page.get_by_role("heading", level=1)).to_have_text("Settings")
+    expect(page.get_by_role("heading", level=1, name="Settings", exact=True)).to_be_in_viewport()
     navigate_view(page, "Saving Board")
-    expect(page.get_by_role("heading", level=1)).to_have_text("Saving Board")
+    expect(page.get_by_role("heading", level=1, name="Saving Board", exact=True)).to_be_in_viewport()
 
 
-def check_collapsible_sidebar(page):
-    rail = page.locator(".rail")
-    main = page.get_by_role("main")
-    initial_width = main.bounding_box()["width"]
-    collapse = rail.get_by_role("button", name="Collapse Sidebar", exact=True)
-    expand = rail.get_by_role("button", name="Expand Sidebar", exact=True)
-    expect(collapse).to_have_attribute("aria-expanded", "true")
-    collapse.press("Space")
-    expect(expand).to_have_attribute("aria-expanded", "false")
-    assert main.bounding_box()["width"] > initial_width
+def check_desktop_navigation(page):
+    masthead = page.locator(".site-masthead")
+    expect(masthead.get_by_role("navigation")).to_be_visible()
+    assert masthead.get_by_role("navigation").get_by_role("button").count() == 7
     navigate_view(page, "Transactions")
-    expect(page.get_by_role("heading", level=1)).to_have_text("Transactions")
-    page.reload()
-    expect(expand).to_be_visible()
-    expand.click()
-    expect(collapse).to_be_visible()
-    assert main.bounding_box()["width"] == initial_width
+    expect(page.get_by_role("heading", level=1, name="Transactions", exact=True)).to_be_in_viewport()
+    expect(masthead.get_by_role("button", name="Transactions")).to_have_attribute("aria-current", "page")
+    masthead.get_by_role("button", name="Recoup Home").click()
+    expect(page.get_by_role("heading", level=1, name="Saving Board", exact=True)).to_be_in_viewport()
 
 
 def exercise_live_trail(page, db_path):
@@ -101,6 +106,7 @@ def exercise_live_trail(page, db_path):
     from backend import savings_activity, store
 
     board = page.get_by_role("region", name="Saving Board", exact=True)
+    open_board_details(page)
     with patch.dict(os.environ, {"RECOUP_DB_PATH": db_path}):
         with store.database(write=True) as db:
             run_id = savings_activity.start(db, "web", False)
@@ -119,6 +125,7 @@ def exercise_board_inbox(page, db_path):
     from backend import store
     from backend.integrations import photon_gateway
 
+    open_board_details(page)
     config = SimpleNamespace(project_id="fixture", peer_id="peer", agent_id="agent", space_id="space")
     with patch.dict(os.environ, {"RECOUP_DB_PATH": db_path, "RECOUP_PROVIDERS":"0", "RECOUP_OPENAI_ENABLED":"0"}):
         for index, content in enumerate(("Save me money", "What are my transactions?")):
@@ -131,6 +138,7 @@ def exercise_board_inbox(page, db_path):
             expect(feed).to_contain_text("Accepted By Photon")
         feed.get_by_role("button", name="Message History").click()
         feed.get_by_role("button", name=re.compile("WhatsApp.*Save me money")).click()
+        close_board_details(page)
         page.locator(".map-stop").filter(has_text="smol Machines").click()
         log = page.get_by_role("region", name="Provider Activity")
         log.locator("summary").filter(has_text="Scanned Transactions").click()
@@ -267,9 +275,11 @@ def run(data, false_success, automatic=False):
                     )
                     splash.get_by_role("button", name="Enter Saving Board").click()
                     page.emulate_media(reduced_motion="reduce")
+                    page.get_by_role("link", name="Open Saving Board").click()
                     map_view = page.get_by_role("region", name="Saving Board", exact=True)
                     expect(map_view.locator(".map-place")).to_have_count(12)
                     expect(map_view.locator(".map-stop")).to_have_count(5)
+                    open_board_details(page)
                     map_view.get_by_role("button", name="Full Screen", exact=True).click()
                     expect(map_view).to_have_attribute("data-expanded", "true")
                     map_view.get_by_role("button", name="Exit Full Screen").click()
@@ -278,7 +288,7 @@ def run(data, false_success, automatic=False):
                     expect(approve).to_be_enabled(timeout=30000)
                     check_design_labels(page)
                     if not false_success and not automatic:
-                        check_collapsible_sidebar(page)
+                        check_desktop_navigation(page)
                         exercise_live_trail(page, env["RECOUP_DB_PATH"])
                     if false_success:
                         expect(page.locator(".meadow .explorer")).to_be_visible()
@@ -296,13 +306,16 @@ def run(data, false_success, automatic=False):
                     chat.get_by_role("button", name="Follow Live Run").click()
                     activity = page.get_by_role("region", name="Live Savings Run")
                     expect(activity).to_contain_text("$240.00")
+                    close_board_details(page)
                     page.locator(".meadow").get_by_role("button", name=re.compile("smol Machines")).click()
                     expect(activity.locator(".run-evidence")).to_contain_text("recurring payments")
                     expect(activity.locator(".run-next-check")).to_contain_text("compare the recurring-payment list")
+                    close_board_details(page)
                     page.locator(".meadow").get_by_role("button", name=re.compile("Notte")).click()
                     expect(activity.locator(".run-evidence")).to_contain_text("including taxes and fees")
                     expect(activity.locator(".run-next-check")).to_contain_text("published offer")
                     expect(activity.locator(".run-metrics")).to_contain_text("Run Time")
+                    close_board_details(page)
                     page.locator(".meadow").get_by_role("button", name=re.compile("Photon")).click()
                     expect(activity.locator(".run-evidence")).to_contain_text("dashboard chat")
                     assert page.locator(".brand img").evaluate("img => img.complete && img.naturalWidth > 0")
@@ -313,7 +326,7 @@ def run(data, false_success, automatic=False):
                     }""")
                     board = page.get_by_role("region", name="Saving Board", exact=True)
                     expect(board.locator("canvas")).to_have_count(1)
-                    expect(page.locator("canvas")).to_have_count(1)
+                    expect(page.locator("main canvas")).to_have_count(1)
                     expect(board.locator(".board-flow")).to_contain_text("Savings Found")
                     navigate_view(page, "Transactions")
                     expect(page.get_by_role("link", name="Xfinity").first).to_have_attribute("href", "https://www.xfinity.com/")
@@ -345,6 +358,7 @@ def run(data, false_success, automatic=False):
                     expect(page.get_by_test_id("annual-savings")).to_have_text(f"${annual / 100:,.2f}", timeout=10000)
                     location = "Gym" if false_success else "Your Vault"
                     expect(page.get_by_role("region", name="Saving Board").get_by_role("button", name=location, exact=True)).to_have_attribute("aria-current", "location")
+                    open_board_details(page)
                     inventory = page.get_by_role("region", name="Explorer Inventory")
                     expect(inventory).to_contain_text("Demo Fitness")
                     expect(inventory).to_contain_text("In Hand" if false_success else "In Sash")
@@ -424,7 +438,7 @@ def run(data, false_success, automatic=False):
                     check_design_labels(page)
                     for view in ("Agent Missions", "Your Vault"):
                         navigate_view(page, view)
-                        expect(page.get_by_role("heading", level=1)).to_have_text(view)
+                        expect(page.get_by_role("heading", level=1, name=view, exact=True)).to_be_in_viewport()
                         check_design_labels(page)
                     if not false_success:
                         navigate_view(page, "Saving Board")

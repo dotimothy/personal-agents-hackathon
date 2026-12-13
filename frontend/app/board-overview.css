@@ -1,0 +1,24 @@
+.board-home .content > .board-overview { margin:0; }
+.board-overview { position:relative; height:520vh; background:#14241d; color:#f2f2f0; }
+.overview-pin { position:sticky; top:0; height:100svh; overflow:hidden; isolation:isolate; }
+.overview-scene { position:absolute; inset:0; z-index:-2; background:radial-gradient(ellipse at 70% 40%,#728672,#283e33); }
+.overview-scene canvas { width:100%; height:100%; display:block; }
+.overview-scene img { position:absolute; left:60%; top:48%; width:10%; }
+.overview-pin::before { content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(100deg,#07130fe6,#0d2018a8 36%,transparent 76%); }
+.overview-header,.overview-foot { position:absolute;left:max(32px,6vw);right:max(32px,6vw);display:flex;align-items:center;justify-content:space-between;gap:12px; }
+.overview-header { top:28px; } .overview-header b { font-size:30px;letter-spacing:-.07em; }
+.overview-header a { color:#15231b;background:#f2f2f0;border-radius:999px;padding:11px 20px;font-size:14px;text-decoration:none; }
+.overview-foot,.overview-pin small { font:400 12px/1.4 ui-monospace,monospace;letter-spacing:.08em;text-transform:uppercase; }
+.overview-foot { bottom:28px; }
+.overview-pin article { position:absolute;left:max(32px,6vw);top:clamp(150px,22vh,230px);width:min(720px,52vw);visibility:hidden;pointer-events:none; }
+.overview-pin small { display:flex;gap:18px;margin-bottom:22px; }
+.overview-pin h2 { margin:0;font:500 clamp(38px,4.4vw,78px)/.98 "Helvetica Neue",Arial,sans-serif;letter-spacing:-.025em;text-transform:uppercase; }
+.overview-pin h2 em { font-style:normal;font-weight:300; }
+.overview-pin p { margin:20px 0 0;font-size:clamp(16px,1.25vw,19px);line-height:1.5;max-width:36ch;color:#f2f2f0dc; }
+.overview-pin i { display:inline-block;font-style:normal; }
+.board-overview[data-static=true] { height:auto; }
+.board-overview[data-static=true] .overview-pin { position:relative;height:auto;padding:100px max(32px,6vw) 64px; }
+.board-overview[data-static=true] article { position:static;width:auto;visibility:visible!important;transform:none!important;margin-bottom:30px; }
+.board-overview[data-static=true] :is(i,small) { opacity:1!important;transform:none!important;filter:none!important; }
+.board-overview[data-static=true] .overview-foot span { display:none; }
+@media(max-width:850px) { .overview-pin article { width:auto;right:22px;left:22px; } .overview-header,.overview-foot { left:22px;right:22px; } .overview-foot { bottom:85px; } }

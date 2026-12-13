@@ -3,10 +3,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
   ArrowUpRight,
-  Backpack,
   ChevronRight,
   CircleDollarSign,
-  Compass,
   CreditCard,
   Dumbbell,
   Ellipsis,
@@ -15,8 +13,6 @@ import {
   Receipt,
   MessageCircle,
   Mail,
-  PanelLeftClose,
-  PanelLeftOpen,
   Search,
   Send,
   Settings,
@@ -27,12 +23,16 @@ import {
   Vault,
   X,
 } from "lucide-react";
+import { flushSync } from "react-dom";
+import { motion } from "framer-motion";
 import { SettingsPage } from "./auto-mode";
 import { Inbox } from "./inbox";
 import { MyCards } from "./my-cards";
 import { DemoSplash } from "./demo-splash";
 import "./saving-board.css";
+import "./workspace.css";
 import type { Transaction } from "../lib/contracts";
+import { BoardOverview } from "./board-overview";
 import { Board } from "./board";
 import {
   request,
@@ -54,6 +54,7 @@ const nav = [
   { name: "Transactions", icon: Receipt },
   { name: "Settings", icon: Settings },
 ];
+const chapterId = (name: string) => "chapter-" + name.toLowerCase().replaceAll(" ", "-");
 const mobileTabs = [
   { label: "Board", ...nav[0] },
   { label: "Missions", ...nav[1] },
@@ -175,7 +176,6 @@ export default function Page() {
   const [evidenceError, setEvidenceError] = useState("");
   const [input, setInput] = useState("");
   const [confirmClearChat, setConfirmClearChat] = useState(false);
-  const [railCollapsed, setRailCollapsed] = useState(false);
   const [reduced, setReduced] = useState(true);
   const modal = useRef<HTMLDialogElement>(null);
   const chatInput = useRef<HTMLInputElement>(null);
@@ -204,8 +204,7 @@ export default function Page() {
     }
   }, []);
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get("view") === "transactions") setView("Transactions");
-    setRailCollapsed(localStorage.getItem("recoup-rail-collapsed") === "true");
+    if (new URLSearchParams(window.location.search).get("view") === "transactions") document.getElementById(chapterId("Transactions"))?.scrollIntoView();
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
     const preference = () =>
       setReduced(
@@ -314,14 +313,72 @@ export default function Page() {
     stickToLatest.current = true;
     setDialog("Message Recoup");
   };
-  const navigate = (nextView: string) => {
-    setDialog("");
-    setView(nextView);
-    window.scrollTo(0, 0);
+  const [walletTrip, setWalletTrip] = useState(false);
+  const [returnToRewards, setReturnToRewards] = useState(false);
+  useEffect(() => {
+    let frame = 0;
+    const track = () => {
+      frame = 0;
+      const line = (document.querySelector(".site-masthead")?.clientHeight ?? 68) + 24;
+      const current = [...nav].reverse().find(({name}) => {
+        const section = document.getElementById(chapterId(name));
+        return section && section.getBoundingClientRect().top <= line;
+      });
+      setView(current?.name ?? "Saving Board");
+    };
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(track); };
+    window.addEventListener("scroll", schedule, {passive:true});
+    window.addEventListener("resize", schedule);
+    track();
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", schedule);
+    };
+  }, []);
+  useEffect(() => {
+    let lastWheel = 0;
+    let settling = false;
+    const onWheel = (event: WheelEvent) => {
+      if (event.ctrlKey || !event.deltaY || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+      if (event.target instanceof Element && event.target.closest("dialog, .map-inspector, input, select, textarea, [data-expanded=true]")) return;
+      if (document.querySelector("#playable-board[data-arriving]")) return;
+      const now = performance.now();
+      if (now - lastWheel > 200) settling = false;
+      lastWheel = now;
+      if (settling) { event.preventDefault(); return; }
+      const sections = Array.from(document.querySelectorAll<HTMLElement>("main > .board-cover, main > .chapter"));
+      const top = document.querySelector(".site-masthead")?.clientHeight ?? 0;
+      const dock = parseFloat(getComputedStyle(document.documentElement).scrollPaddingBottom) || 0;
+      const index = sections.findIndex(section => section.getBoundingClientRect().bottom > top + 2);
+      if (index < 0) return;
+      const rect = sections[index].getBoundingClientRect();
+      const down = event.deltaY > 0;
+      const next = sections[index + (down ? 1 : -1)];
+      if (!next || (down ? rect.bottom > innerHeight - dock + 3 : rect.top < top - 3)) return;
+      event.preventDefault();
+      settling = true;
+      next.scrollIntoView({behavior: reduced ? "instant" : "smooth", block: down ? "start" : "end"});
+    };
+    window.addEventListener("wheel", onWheel, {passive:false});
+    return () => window.removeEventListener("wheel", onWheel);
+  }, [reduced]);
+  const navigate = (nextView: string, fromRewards = false) => {
+    const returning = view === "My Cards" && nextView === "Saving Board" && walletTrip;
+    const change = () => {
+      setWalletTrip(fromRewards);
+      setReturnToRewards(returning);
+      setDialog("");
+      setView(nextView);
+      document.getElementById(chapterId(nextView))?.scrollIntoView({behavior:"instant"});
+    };
+    if ((returning || fromRewards) && !reduced && document.startViewTransition) {
+      document.startViewTransition(() => flushSync(change));
+    } else change();
   };
   const pickSpace = (space: string) => {
     if (space === "Refunds") navigate("Inbox");
-    else if (space === "Rewards Center" || space === "Shopping District") navigate("My Cards");
+    else if (space === "Rewards Center" || space === "Shopping District") navigate("My Cards", space === "Rewards Center");
     else if (space === "Bills") navigate("Transactions");
     else if (space === "Subscriptions" || space === "Utility Center") navigate("Settings");
     else if (space === "Your Vault") navigate("Your Vault");
@@ -360,11 +417,11 @@ export default function Page() {
         <h2>Agent Missions</h2>
         <Flag size={19} />
       </div>
-      {missionCards}
+      <div className="mission-list">{missionCards}</div>
       <button
         className="scan"
         disabled={busy || offline}
-        onClick={() => mission?.status === "paused" ? void mutate("agent/scan", {}) : setView("Settings")}
+        onClick={() => mission?.status === "paused" ? void mutate("agent/scan", {}) : navigate("Settings")}
       >
         <Search size={16} />
         {mission?.status === "paused" ? "Recheck Membership" : "Review Automatic Scans"}
@@ -383,86 +440,50 @@ export default function Page() {
     </section>
   );
   return (
-    <div className={"shell" + (view === "Saving Board" ? " board-home" : "")}
-      data-rail-collapsed={railCollapsed}>
+    <div className="shell"
+      data-motion={reduced ? "reduce" : "allow"}>
       <DemoSplash reduced={reduced} />
-      <aside className="rail">
-        <div className="brand">
-          <img src="/recoup-saver.png" alt="" width={42} height={46} />
-          <span className="rail-wordmark">Recoup.</span>
-        </div>
-        <button type="button" className="rail-toggle"
-          aria-controls="desktop-navigation"
-          aria-expanded={!railCollapsed}
-          aria-label={railCollapsed ? "Expand Sidebar" : "Collapse Sidebar"}
-          title={railCollapsed ? "Expand Sidebar" : "Collapse Sidebar"}
-          onClick={() => {
-            setRailCollapsed(!railCollapsed);
-            localStorage.setItem("recoup-rail-collapsed", String(!railCollapsed));
-          }}>
-          {railCollapsed ? <PanelLeftOpen size={17} aria-hidden="true" /> : <PanelLeftClose size={17} aria-hidden="true" />}
+      <header className="site-masthead">
+        <button className="brand" aria-label="Recoup Home" onClick={() => navigate("Saving Board")}>
+          <img src="/recoup-saver.png" alt="" width={32} height={36} />Recoup.
         </button>
-        <span className="mode mobile-mode"><i />{demoMode}</span>
-        <nav id="desktop-navigation" aria-label="Main Navigation">
-          {nav.map(({ name, icon: Icon }) => (
-            <button
-              className={view === name ? "active" : ""}
-              aria-current={view === name ? "page" : undefined}
-              aria-label={name}
-              onClick={() => navigate(name)}
-              key={name}
-            >
-              <Icon size={18} aria-hidden="true" />
-              <span className="rail-label">{name}</span>
-            </button>
-          ))}
+        <nav className="chapter-nav" aria-label="Main Navigation">
+          {nav.map(({ name }) => <button key={name} aria-current={view === name ? "page" : undefined}
+            onClick={() => navigate(name)}>
+            {name}
+            {view === name && <motion.span className="chapter-underline" aria-hidden="true" layoutId="chapter-underline"
+              transition={reduced ? {duration:0} : {type:"spring", stiffness:440, damping:40}} />}
+          </button>)}
         </nav>
-        <div className="rail-foot">
-          <span className="profile">
-            <Backpack size={20} />
-          </span>
-          <div>
-            <b>Demo Explorer</b>
-            <small>Local Profile</small>
-          </div>
-        </div>
-      </aside>
+        <button className="chat-launch" onClick={openChat}><MessageCircle size={16} />Message Recoup</button>
+        <span className="mobile-environment">{demoMode}</span>
+      </header>
       <main>
-        <header>
-          <div className="crumb">
-            <Compass size={16} />
-            <span>Recoup</span>
-            <ChevronRight size={13} />
-            <b>{view}</b>
-          </div>
-          <span className="mode">
-            <i />
-            {demoMode}
-          </span>
-        </header>
+        <BoardOverview reduced={reduced} />
+        {nav.map(({name}) => <section className={name === "Saving Board" ? "chapter board-home" : "chapter"} id={chapterId(name)} data-view={name} key={name}>
         <div className="content">
           <div className="title-line">
-            {view !== "Saving Board" && <h1>{view}</h1>}
-            <button className="chat-launch" onClick={openChat}>
-              <MessageCircle size={17} />
-              Message Recoup
-            </button>
+            {name !== "Saving Board" && <>
+              <span className="chapter-index">[ {String(nav.findIndex(item => item.name === name) + 1).padStart(2,"0")} / 07 ] · {demoMode}</span>
+              <h1>{name.split(" ").map((word,i) => <span className="chapter-mask" key={word}><span style={{animationDelay: i * 70 + "ms"}}>{word}</span>{i < name.split(" ").length - 1 ? " " : ""}</span>)}</h1>
+            </>}
+
           </div>
-          {offline && (
+          {offline && name === view && (
             <p className="notice" role="alert">
               The local service is unavailable.{" "}
               <button onClick={() => void refresh()}>Retry</button>
             </p>
           )}
-          {error && !dialog && (
+          {error && name === view && !dialog && (
             <p className="notice" role="alert">
               {error}
             </p>
           )}
-          {view === "Saving Board" && <Board mission={data?.missions.find(item => item.mission_type === "cancel_subscription")}
-                data={data} disabled={busy || offline || !data} reduced={reduced} select={pickSpace}
+          {name === "Saving Board" && <Board mission={data?.missions.find(item => item.mission_type === "cancel_subscription")}
+                returnToRewards={returnToRewards} data={data} disabled={busy || offline || !data} reduced={reduced} select={pickSpace}
                 start={() => mutate("messages", { content: "Save me money" })} />}
-          {(view === "Saving Board" || view === "Your Vault") && (
+          {(name === "Saving Board" || name === "Your Vault") && (
             <div className="summary">
               <Metric
                 title="Total Money Recovered"
@@ -475,7 +496,7 @@ export default function Page() {
                 value={data ? money(data.estimated_annual_savings_cents) : "—"}
                 icon={Sprout}
                 variant="savings"
-                testId="annual-savings"
+                testId={name === "Saving Board" ? "annual-savings" : undefined}
               />
               <Metric
                 title="Pending Opportunities"
@@ -485,12 +506,12 @@ export default function Page() {
               />
             </div>
           )}
-          {view === "Saving Board" && actions}
-          {view === "Saving Board" && data?.auto_scan && (
+
+          {name === "Saving Board" && data?.auto_scan && (
             <section className="panel detail scan-overview">
               <div className="section-heading">
                 <h2>Auto Mode · {data.auto_scan.enabled ? "On" : "Off"}</h2>
-                <button className="quiet" onClick={() => setView("Settings")}>Manage Settings</button>
+                <button className="quiet" onClick={() => navigate("Settings")}>Manage Settings</button>
               </div>
               {data.auto_scan.latest_notice && <p role="status">{data.auto_scan.latest_notice}</p>}
               <dl className="terms">
@@ -502,9 +523,9 @@ export default function Page() {
               </dl>
             </section>
           )}
-          {view === "Agent Missions" && <div className="single">{actions}</div>}
-          {view === "Your Vault" && (
-            <section className="panel detail">
+          {name === "Agent Missions" && <div className="single">{actions}</div>}
+          {name === "Your Vault" && (
+            <section className="panel detail vault-ledger">
               <h2>Verified Outcomes</h2>
               {data?.missions
                 .filter(
@@ -531,15 +552,15 @@ export default function Page() {
                 ) && <p>Verified mission outcomes will appear here.</p>}
             </section>
           )}
-          {view === "Inbox" && <Inbox />}
-          {view === "My Cards" && (
-            <MyCards
+          {name === "Inbox" && <Inbox />}
+          {name === "My Cards" && (
+            <MyCards onReturn={walletTrip ? () => navigate("Saving Board") : undefined}
               lastMessageId={messages.at(-1)?.id}
               earned={data?.rewards_earned_cents}
               additional={data?.additional_rewards_earned_cents}
             />
           )}
-          {view === "Transactions" && (
+          {name === "Transactions" && (
             <section className="panel ledger">
               <h2>Demo Transactions</h2>
               <p className="vendor-note">Each synthetic merchant links to an example vendor in the same category.</p>
@@ -563,7 +584,7 @@ export default function Page() {
                           <td>{t.posted_on}</td>
                           <td>{t.merchant}{t.example_vendor && <div><a className="vendor-link" href={t.example_vendor.url}
                             target="_blank" rel="noopener noreferrer">{t.example_vendor.name}<ArrowUpRight size={13} aria-hidden="true" /></a></div>}
-                            {t.merchant === "Demo Fitness" && <button className="quiet" onClick={() => setView("Agent Missions")}>Review Membership</button>}</td>
+                            {t.merchant === "Demo Fitness" && <button className="quiet" onClick={() => navigate("Agent Missions")}>Review Membership</button>}</td>
                           <td>
                             {new Intl.NumberFormat("en-US", {
                               style: "currency",
@@ -580,7 +601,7 @@ export default function Page() {
               )}
             </section>
           )}
-          {view === "Settings" && (
+          {name === "Settings" && (
             <SettingsPage
               gym={data?.missions.find((m) => m.mission_type === "cancel_subscription")}
               subscriptions={data?.auto_scan.subscriptions ?? []}
@@ -592,11 +613,15 @@ export default function Page() {
               }}
             />
           )}
+          <button className="next-chapter" onClick={() => navigate(nav[(nav.findIndex(item => item.name === name)+1)%nav.length].name)}>
+            <span>Next</span><strong>{nav[(nav.findIndex(item => item.name === name)+1)%nav.length].name}</strong><ArrowRight aria-hidden="true" />
+          </button>
           <footer>
             <ShieldCheck size={15} />
             Simulated Transactions And Merchants
           </footer>
         </div>
+        </section>)}
       </main>
       <nav className="mobile-dock" aria-label="Main Navigation">
         {mobileTabs.map(({ name, label, icon: Icon }) => (
@@ -685,9 +710,9 @@ export default function Page() {
                 {data?.savings_run && (
                   <button className="quiet" onClick={() => {
                     setDialog("");
-                    setView("Saving Board");
+                    navigate("Saving Board");
                     requestAnimationFrame(() => {
-                      document.getElementById("live-savings-run")?.focus();
+                      window.dispatchEvent(new Event("recoup:show-run"));
                     });
                   }}>Follow Live Run</button>
                 )}

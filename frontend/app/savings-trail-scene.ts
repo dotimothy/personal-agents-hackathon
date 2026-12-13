@@ -1,3 +1,4 @@
+import { planWalk, routePosition } from "../lib/trail-walk";
 import type { BoardPiece } from "../lib/board-pieces";
 import {
   BoxGeometry,
@@ -41,7 +42,7 @@ const trees: TrailPoint[] = [
   [73, 82], [69, 81], [55, 85], [38, 75], [36, 80], [22, 80], [9, 74],
 ];
 
-export function mountTrailScene(canvas: HTMLCanvasElement, landmarks: number[][]) {
+export function mountTrailScene(canvas: HTMLCanvasElement, landmarks: number[][], initialProgress: number) {
   const context = canvas.getContext("webgl2", { alpha: true, antialias: true });
   if (!context) return;
 
@@ -162,9 +163,10 @@ export function mountTrailScene(canvas: HTMLCanvasElement, landmarks: number[][]
 
   let width = terrainWidth;
   let frame = 0;
-  let current: TrailPoint | undefined;
-  let target: TrailPoint | undefined;
+  let current: number | undefined = initialProgress;
+  let target: number | undefined;
   let disposed = false;
+  let onArrival: (() => void) | undefined;
 
   type Token = {
     mesh: Group; landmark: number; phase: BoardPiece["phase"];
@@ -173,27 +175,28 @@ export function mountTrailScene(canvas: HTMLCanvasElement, landmarks: number[][]
   const tokens = new Map<string, Token>();
   const palm = new Vector3();
   const pocket = new Vector3();
-  type Walk = {from: TrailPoint; to: TrailPoint; started: number};
+  type Walk = ReturnType<typeof planWalk>;
   let walk: Walk | undefined;
   const pickups: Walk[] = [];
 
   function draw(now = performance.now()) {
-    if (disposed || !current) return;
+    if (disposed || current === undefined) return;
     cancelAnimationFrame(frame);
-    while (pickups.length && now >= pickups[0].started + 1100) {
+    while (pickups.length && now >= pickups[0].started + pickups[0].duration + 550) {
       current = pickups.shift()!.to;
-      if (!pickups.length && target) walk = {from: current, to: target, started: now};
+      if (!pickups.length && target !== undefined) walk = planWalk(current, target, landmarks.length, now);
     }
     const leg = pickups[0] ?? walk;
     if (leg) {
-      const t = Math.max(0, Math.min(1, (now - leg.started) / (pickups.length ? 550 : 650)));
-      const ease = 1 - (1 - t) ** 3;
-      current = [leg.from[0] + (leg.to[0] - leg.from[0]) * ease,
-        leg.from[1] + (leg.to[1] - leg.from[1]) * ease];
+      const t = Math.max(0, Math.min(1, (now - leg.started) / Math.max(1, leg.duration)));
+      current = leg.from + (leg.to - leg.from) * t;
       if (t >= 1 && !pickups.length) walk = undefined;
     }
-    const [x, y] = current;
-    explorer.position.set((x / 100 - 0.5) * width, 0, ((y / 100 - 0.5) * viewHeight - 0.46) / slope);
+    const [x, y] = routePosition(landmarks, current, window.matchMedia("(max-width: 760px)").matches);
+    const walking = leg && now < leg.started + leg.duration;
+    const stride = walking ? Math.sin((now - leg.started) / 66) : 0;
+    explorer.rotation.z = stride * 0.045;
+    explorer.position.set((x / 100 - 0.5) * width, Math.abs(stride) * 0.038, (y / 100 - 0.5) * viewHeight / slope);
     hand.getWorldPosition(palm);
     pouch.getWorldPosition(pocket);
     let inTransit = false;
@@ -223,6 +226,11 @@ export function mountTrailScene(canvas: HTMLCanvasElement, landmarks: number[][]
       inTransit ||= t < 1 || token.depositAt !== undefined;
     }
     renderer.render(scene, camera);
+    if (!walk && !pickups.length && onArrival) {
+      const arrive = onArrival;
+      onArrival = undefined;
+      arrive();
+    }
     if (walk || pickups.length || inTransit) frame = requestAnimationFrame(draw);
   }
 
@@ -253,12 +261,12 @@ export function mountTrailScene(canvas: HTMLCanvasElement, landmarks: number[][]
 
   return {
     redraw: draw,
-    move(point: TrailPoint, reduced: boolean) {
-      if (target && target[0] === point[0] && target[1] === point[1] && !reduced) return;
-      target = point;
+    move(stop: number, reduced: boolean, arrive: () => void) {
+      onArrival = arrive;
+      target = stop;
       if (reduced) pickups.length = 0;
-      walk = current && !reduced ? { from: current, to: point, started: performance.now() } : undefined;
-      if (!walk) current = point;
+      walk = current !== undefined && !reduced ? planWalk(current, stop, landmarks.length, performance.now()) : undefined;
+      if (!walk) current = stop;
       draw();
     },
     carry(pieces: LandmarkPiece[], reduced: boolean) {
@@ -277,13 +285,13 @@ export function mountTrailScene(canvas: HTMLCanvasElement, landmarks: number[][]
           const mesh = buildings[piece.landmark].clone();
           scene.add(mesh);
           let liftAt = performance.now();
-          if (!reduced && current) {
+          if (!reduced && current !== undefined) {
             const previous = pickups.at(-1);
-            const coords = landmarks[piece.landmark];
-            const offset = window.matchMedia("(max-width: 760px)").matches ? 2 : 0;
-            const started = previous ? previous.started + 1100 : liftAt;
-            pickups.push({from: previous?.to ?? current, to: [coords[offset] + 2, coords[offset + 1] + 6], started});
-            liftAt = started + 550;
+            const started = previous ? previous.started + previous.duration + 550 : liftAt;
+            const trip = planWalk(previous?.to ?? current, piece.landmark, landmarks.length, started);
+            pickups.push(trip);
+            walk = undefined;
+            liftAt = started + trip.duration;
           }
           token = { mesh, landmark: piece.landmark, phase: piece.phase, slot,
             started: liftAt, duration: reduced ? 0 : 500 };
