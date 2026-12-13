@@ -18,6 +18,8 @@ export interface Mission {
   error: string | null;
 }
 export interface Dashboard {
+  rewards_earned_cents?: number;
+  additional_rewards_earned_cents?: number;
   verified_recovery_cents: number;
   estimated_annual_savings_cents: number;
   pending_opportunities: number;
@@ -33,12 +35,16 @@ export interface Evidence {
   observed_state: unknown;
   confirmation_reference?: string;
 }
-export async function request<T>(path: string, payload?: unknown): Promise<T> {
+export async function request<T>(
+  path: string,
+  payload?: unknown,
+  method: "POST" | "PATCH" | "DELETE" = "POST",
+): Promise<T> {
   const response = await fetch("/api/" + path, {
     cache: "no-store",
     ...(payload !== undefined
       ? {
-          method: "POST",
+          method,
           headers: {
             "Content-Type": "application/json",
             "X-Recoup-Client": "dashboard",
@@ -63,3 +69,41 @@ export const money = (cents: number) =>
   );
 export const label = (value: string) =>
   value.replace(/[._-]/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+
+export interface CardProduct {
+  id: string;
+  name: string;
+  base_rate_bps: number;
+  as_of: string;
+}
+export interface WalletCard {
+  id: string;
+  product_id: string;
+  alias: string;
+  is_default: boolean;
+  base_rate_bps: number;
+  as_of: string;
+}
+export interface CardQuote {
+  id: string;
+  amount_cents: number;
+  currency: string;
+  category?: string;
+  created_at?: string;
+  conditional: boolean;
+  excluded_cards?: { card_id: string; reason: string }[];
+  as_of: string;
+  best_card_id: string;
+  default_card_id: string;
+  incremental_reward_cents: number;
+  simulation: boolean;
+  ranked_cards: {
+    card_id: string;
+    alias: string;
+    gross_reward_cents: number;
+    fees_cents: number;
+    interest_cents: number;
+    net_reward_cents: number;
+    assumptions: string[];
+  }[];
+}

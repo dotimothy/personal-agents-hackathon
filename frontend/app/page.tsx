@@ -7,6 +7,7 @@ import {
   ChevronRight,
   CircleDollarSign,
   Compass,
+  CreditCard,
   Dumbbell,
   Flag,
   LayoutGrid,
@@ -21,6 +22,7 @@ import {
   Vault,
   X,
 } from "lucide-react";
+import { MyCards } from "./my-cards";
 import { Board } from "./board";
 import {
   request,
@@ -36,6 +38,7 @@ const nav = [
   { name: "Game Board", icon: LayoutGrid },
   { name: "Agent Missions", icon: Flag },
   { name: "Your Vault", icon: Vault },
+  { name: "My Cards", icon: CreditCard },
   { name: "Transactions", icon: Receipt },
   { name: "Settings", icon: Settings },
 ];
@@ -75,7 +78,11 @@ function MissionCard({
     <article className="mission-card">
       <div className="merchant">
         <span className="iconbox">
-          <Dumbbell size={21} />
+          {m.mission_type === "recommend_card" ? (
+            <CreditCard size={21} />
+          ) : (
+            <Dumbbell size={21} />
+          )}
         </span>
         <span>{m.merchant}</span>
       </div>
@@ -85,10 +92,12 @@ function MissionCard({
       >
         {label(m.status)}
       </span>
-      <div className="benefit">
-        <small>Potential Annual Savings</small>
-        <b>{money(m.estimated_annual_savings_cents)}</b>
-      </div>
+      {m.mission_type !== "recommend_card" && (
+        <div className="benefit">
+          <small>Potential Annual Savings</small>
+          <b>{money(m.estimated_annual_savings_cents)}</b>
+        </div>
+      )}
       {m.status === "awaiting_approval" && m.terms && (
         <>
           <dl className="terms">
@@ -258,7 +267,8 @@ export default function Page() {
     setDialog("Message Recoup");
   };
   const pickSpace = (space: string) => {
-    if (space === "Your Vault") setView("Your Vault");
+    if (space === "Rewards Center") setView("My Cards");
+    else if (space === "Your Vault") setView("Your Vault");
     else if (
       space === "Gym" ||
       space === "Subscriptions" ||
@@ -413,7 +423,11 @@ export default function Page() {
             <section className="panel detail">
               <h2>Verified Outcomes</h2>
               {data?.missions
-                .filter((m) => m.status === "completed")
+                .filter(
+                  (m) =>
+                    m.status === "completed" &&
+                    m.mission_type !== "recommend_card",
+                )
                 .map((m) => (
                   <button
                     key={m.id}
@@ -425,10 +439,20 @@ export default function Page() {
                     <ArrowRight />
                   </button>
                 ))}
-              {data && !data.missions.some((m) => m.status === "completed") && (
-                <p>Verified mission outcomes will appear here.</p>
-              )}
+              {data &&
+                !data.missions.some(
+                  (m) =>
+                    m.status === "completed" &&
+                    m.mission_type !== "recommend_card",
+                ) && <p>Verified mission outcomes will appear here.</p>}
             </section>
+          )}
+          {view === "My Cards" && (
+            <MyCards
+              lastMessageId={messages.at(-1)?.id}
+              earned={data?.rewards_earned_cents}
+              additional={data?.additional_rewards_earned_cents}
+            />
           )}
           {view === "Transactions" && (
             <section className="panel ledger">
