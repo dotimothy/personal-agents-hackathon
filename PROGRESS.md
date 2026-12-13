@@ -4,12 +4,15 @@ The first milestone covers one local gym cancellation on macOS with Python 3.12,
 
 | Area | Implemented |
 | --- | --- |
+| Concert ticket | A $125 synthetic John Summit ticket can be cancelled by request or during the automatic savings demo. The browser checks for a full, fee-free refund and verifies the cancellation receipt. Refunds stay pending until settlement. |
 | Discovery | Show 90 days of synthetic checking activity across 11 merchants, including internet, streaming, cloud storage, electricity and a laptop purchase. Three monthly gym charges supply the cancellation mission’s transaction evidence. |
 | Authorization | Read the membership, present the effective date and fee, bind the decision to the current mission revision and terms. |
 | Execution | Persist the submission intent, operate the gym portal through Chromium, and independently reopen the membership. |
 | Verification | Require matching terms, cancelled status and a confirmation reference. Record estimated annual savings once. Pause when readback disagrees. |
 | Diagnostics | SQLite evidence, replayable events and local trace spans with measured latency. |
 | Dashboard | Local board, mission decisions, vault, chat and evidence views. |
+| Merchant receipts | Each of the 31 synthetic transactions has a linked merchant page with its posted amount, date and earlier charges. Notte starts trial cancellations from the matching transaction receipt. |
+| Old energy bills | The electric account shows three posted payments. After independent end-order confirmation, the board and chat report the estimated monthly cost avoided at the old address from the latest electricity and internet bills. |
 
 ## Verification
 
@@ -71,9 +74,15 @@ The chat scan returns preliminary findings immediately. A background worker pass
 
 ### Live Savings Run
 
-Open the Game Board and choose **Save Me Money**, ask the same question in chat, or send it through a linked Photon conversation. **Follow Live Run** opens the board from chat. The sponsor panel updates across open dashboards and retains the latest run after a refresh. Select any sponsor to see its recorded action and timestamp. The result is potential annual plan savings.
+Open the Game Board and choose **Save Money**, ask “Save me money” in chat, or send it through a linked Photon conversation. **Follow Live Run** opens the board from chat. The sponsor panel updates across open dashboards and retains the latest run after a refresh. Select any sponsor to see its recorded action and timestamp. The result is potential annual plan savings.
 
 Photon identifies linked inbound messages, OpenAI routes savings requests, smol Machines checks recurring payments, Notte reads the current public offer, and TraceRoot supplies the scan trace ID when available. Each step reports its actual execution or local fallback. Scheduled Auto Mode scans retain their separate overview. Roboto is bundled locally, and the explorer saving a coin appears in the navigation and browser icon.
+
+### Interactive Savings Trail And Local Chat
+
+The Three.js explorer advances when the dashboard receives recorded progress. Checkpoints open provider evidence by keyboard, mouse, or touch, and **Follow Explorer** returns to the current stop. The trail has a 2D fallback and respects Reduce Motion. The merchant board marks the gym while a cancellation is under review and the vault after verification. Offline scans can finish in a single update.
+
+**Message Recoup → Clear Chat** starts a fresh local conversation after confirmation and persists across reloads. The reset keeps mission and savings records available. Stored message references support the workflow audit trail and Photon delivery.
 
 ### Agent Messaging And Demo Launch
 
@@ -83,6 +92,26 @@ Run `./demo.sh` to send all demo transactions via the verified linked Photon con
 
 ### One Board, Merchant Pages And Moving Day
 
-The Game Board starts with **Save Me Money**. The same board shows the Photon invitation, scanning, offer checks, retries, approval and merchant results. One terrain canvas tracks the explorer. Open **Live Run And Sponsor Evidence** for provider details. The **Merchant Browser** displays actual page captures as the worker navigates and retains them for review. Provider launches use an ephemeral Notte browser with the controlled portal; independent Chromium readback verifies outcomes.
+The Game Board starts with **Save Money**. The same board shows the Photon invitation, scanning, offer checks, retries, approval and merchant results. One terrain canvas tracks the explorer. Open **Live Run And Sponsor Evidence** for provider details. The **Merchant Browser** displays actual page captures as the worker navigates and retains them for review. Provider launches use an ephemeral Notte browser with the controlled portal; independent Chromium readback verifies outcomes.
 
 In the linked WhatsApp conversation, text **I’m moving to San José**. The worker checks all ledger entries in smol Machines, including variable utility bills. The move is effective today. The agent proposes the old home’s internet and electricity cancellations, with the reviewed fee and exact approval phrase. After confirmation from the independent merchant, it offers optional new enrollment in a separate message. Both changes use synthetic merchant accounts. Vendor links in Transactions open verified examples’ official sites.
+
+### Mobile Dashboard
+
+On phones, the Game Board uses a full-width terrain map with larger destination tiles below it. Sponsor evidence uses a single-column list and the board offers a direct link to the current run. The fixed bottom navigation opens Board, Missions, Chat and More. The chat history scrolls between a fixed header and composer. Chromium checks covered the dashboard at 320, 390, 430, 768 and 1366 pixels, including navigation through every view.
+
+On desktop, the sidebar can collapse to an icon rail. The browser remembers the sidebar width across reloads.
+
+### Saving Board And Demo Approval
+
+The dashboard opens with a short animation of the explorer collecting coins. The splash fades into the Saving Board after three seconds or as soon as Enter Saving Board is selected. Reduce Motion shows the static illustration and opens the board immediately when the splash closes. Twelve destinations and five sponsor stops share one map. Select a sponsor to inspect its evidence and use Full Screen during a presentation.
+
+Every demo entry point defaults to automatic approval. A request in linked WhatsApp or dashboard chat authorizes the supported synthetic workflow. Opening the dashboard or asking for transactions leaves it idle. Old home service cancellations must be verified before new enrollment can start. A destination is required for enrollment. Set `RECOUP_DEMO_AUTO_APPROVE=0` when launching `./demo.sh` to demonstrate manual approvals.
+
+The explorer visits a category landmark, lifts its miniature, and carries it through the merchant check. A verified cancellation moves the miniature into the sash. A paused check keeps it in hand. The run inspector shows both states when motion is reduced.
+
+### Live Messages And Provider Logs
+
+The Saving Board shows each authenticated incoming message at receipt, then tracks routing and the agent reply. Message History opens the run associated with a request. Follow Latest resumes live updates. WhatsApp delivery status shows when Photon accepts the outgoing reply.
+
+Select a sponsor or destination on the map to send the explorer there. At arrival, the sponsor drawer shows the selected provider’s evidence, or a destination opens a preview with a link to its full view. Reduce Motion opens the details immediately. TraceRoot diagnostics show measured step times, retries and the slowest measured operation, with a previous comparable duration when available. Detailed provider evidence is captured for new runs. Replayed messages from earlier databases retain the original channel and available workflow history.

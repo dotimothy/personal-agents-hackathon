@@ -7,10 +7,11 @@ import logging
 import os
 import time
 from contextlib import asynccontextmanager
+from datetime import datetime
 
 from fastapi import FastAPI, HTTPException, Request
 
-from backend import conversation, store
+from backend import board_log, conversation, store
 from backend.integrations import photon_config, photon_protocol
 
 log = logging.getLogger(__name__)
@@ -47,6 +48,7 @@ def receive(config, event):
         """, (binding, event["event_id"], event["message_id"])).rowcount
         if not inserted:
             return
+        board_log.received(db, event.get("platform", "photon"), event["content"], binding, event["message_id"])
         db.execute("INSERT INTO photon_incoming(binding,message_id,content) VALUES(?,?,?)",
                    (binding, event["message_id"], event["content"]))
 
@@ -60,12 +62,16 @@ def prepare_one(binding):
         lease = int(time.time()) + 45
         args = (binding, row["message_id"])
         db.execute("UPDATE photon_incoming SET leased_until=? WHERE binding=? AND message_id=?", (lease, *args))
-    route = conversation.route_message(row["content"], channel="photon")
+        req = db.execute("SELECT id FROM board_requests WHERE binding=? AND remote_id=?", args).fetchone()
+        if req:
+            db.execute("UPDATE board_requests SET state='routing' WHERE id=?", (req[0],))
+            store.event(db, "board.routing", {"request": req[0]})
+    route = conversation.route_message(row["content"], channel="photon", binding=binding)
     with store.database(write=True) as db:
         claimed = db.execute("DELETE FROM photon_incoming WHERE binding=? AND message_id=? AND leased_until=?",
                              (*args, lease)).rowcount
         if claimed:
-            reply = conversation.respond(db, row["content"], channel="photon", photon_identity=binding, route=route)
+            reply = conversation.respond(db, row["content"], channel="photon", photon_identity=binding, route=route, request_id=req[0] if req else None)
             db.execute("UPDATE photon_replies SET reply_id=? WHERE binding=? AND message_id=?",
                        (reply["id"], *args))
 
@@ -110,7 +116,7 @@ def deliver_one(config, send=None, now=None):
         changed = db.execute("""UPDATE photon_replies SET state=?,provider_id=?,next_attempt=?
                       WHERE binding=? AND message_id=? AND attempts=?""",
                    (state, provider_id, retry_at, *args, row["attempts"] + 1)).rowcount
-        if changed and row["message_id"].startswith(("auto-scan:", "demo-start:")):
+        if changed:
             store.event(db, "notification.updated", {"message_id": row["reply_id"], "state": state})
     return True
 
@@ -137,6 +143,11 @@ async def lifespan(app):
     store.initialize()
     with store.database(write=True) as db:
         initialize(db)
+        app.state.demo_started_at = (
+            datetime.fromisoformat(store.current(db)["created_at"])
+            if os.getenv("RECOUP_DEMO_WAIT") == "1"
+            else None
+        )
     app.state.config = config
     stop = asyncio.Event()
     task = asyncio.create_task(dispatch(config, stop))
@@ -170,7 +181,9 @@ async def webhook(request: Request):
             raise HTTPException(413, "Event too large.")
         body.extend(chunk)
     try:
-        event = photon_protocol.parse_event(bytes(body), request.headers, config)
+        event = photon_protocol.parse_event(
+            bytes(body), request.headers, config, not_before=request.app.state.demo_started_at, include_platform=True
+        )
     except PermissionError:
         raise HTTPException(403, "Event could not be authenticated.") from None
     except ValueError:

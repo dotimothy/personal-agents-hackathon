@@ -10,6 +10,12 @@ from urllib.request import urlopen
 import pytest
 
 
+@pytest.fixture(autouse=True)
+def manual_approval_fixtures(monkeypatch):
+    """Manual-flow fixtures exercise approval controls. Default-demo tests clear this override."""
+    monkeypatch.setenv("RECOUP_DEMO_AUTO_APPROVE", "0")
+
+
 @pytest.fixture
 def portal(tmp_path, monkeypatch):
     @contextmanager

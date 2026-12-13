@@ -5,8 +5,8 @@ from datetime import date
 from html import escape
 from urllib.parse import parse_qs
 
+from mock_merchants import portal, utility
 from fastapi import HTTPException, Request
-from fastapi.responses import HTMLResponse
 
 
 def install(app, database, signature):
@@ -27,18 +27,39 @@ def install(app, database, signature):
         title = "Old Service Cancellation" if ending else "New Service Enrollment"
         button = "Cancel Old Services" if ending else "Enroll New Services"
         rates = {"internet": "$69.99/month", "electricity": "$0.25/kWh"}
-        lines = "".join(f"<li>{service.title()} — " + ("end old billing" if ending else rates[service]) + "</li>"
+        providers = {"internet":"Demo Internet", "electricity":"River City Electric"}
+        lines = "".join(f'<li><div><b>{providers[service]}</b><small>{service.title()} · '
+                        f'{"End old service" if ending else rates[service]}</small></div></li>'
                         for service in order["services"].split(","))
         fields = "".join(f'<input type="hidden" name="{k}" value="{escape(v, quote=True)}">' for k,v in order.items())
         form = '' if scheduled else (f'<form method="post" action="/move/submit">{fields}'
                  f'<input type="hidden" name="terms" value="{signature(order)}"><button>{button}</button></form>')
         state = "Scheduled" if scheduled else "Review"
         location = "Current Demo Home" if ending else order["address"]
-        return HTMLResponse(f'''<!doctype html><html><head><title>{title}</title></head>
-          <body><main style="font:18px/1.5 system-ui;color:#173f30;padding:28px;background:#faf8ef">
-          <b>Recoup Demo Utilities</b><h1>{title}</h1><p>{state} · {escape(location)}</p>
-          <p>Effective {escape(order["date"])}. Cancellation and setup fees: $0.</p><ul>{lines}</ul>
-          <output id="order-state" data-state="{state}" data-order="{order["order"]}"></output>{form}</main></body></html>''')
+        receipt = "Order Confirmation" if scheduled else "Service Order"
+        summary = (f"The merchant has scheduled the requested changes for {portal.day(order['date'])}."
+                   if scheduled else "Review the service location, affected accounts and effective date before submitting.")
+        rows = (portal.field("Service Location", location) + portal.field("Effective Date", portal.day(order["date"]))
+                + portal.field("Cancellation Fee" if ending else "Setup Fee", "$0.00"))
+        terms = ("Billing for the listed services ends on the scheduled date." if ending else
+                 "Electricity is billed by usage. Internet is billed at the monthly rate shown.")
+        content = f'''<output id="order-state" data-state="{state}" data-order="{order["order"]}"></output>
+            <ul class="service-list">{lines}</ul><dl>{rows}</dl>
+            <details><summary>Billing Terms</summary><p>{terms}</p></details><div class="actions">{form}</div>'''
+        if ending:
+            history = {s: utility.bills(s) for s in order["services"].split(",")}
+            if all(history.values()):
+                total = sum(int(bills[0]["amount_cents"]) for bills in history.values())
+                details = "".join(portal.field(utility.MERCHANTS[s], portal.money(int(bills[0]["amount_cents"])))
+                                  for s, bills in history.items())
+                content = f"<h2>{receipt}</h2><dl>{details}</dl>" + content
+                return utility.render("Residential Service Center", title + (" Receipt" if scheduled else ""),
+                                      summary, "Estimated Monthly Cost Avoided" if scheduled else "Current Monthly Cost",
+                                      portal.money(total), "Based on the latest bill for each old service. Replacement costs are separate.",
+                                      content, utility.compare(history.get("electricity", [])))
+        return portal.render("utilities", title if not scheduled else title + " Receipt", summary,
+                             "Residential Services", "Service Location", location,
+                             "Service ends" if ending else "Replacement service", receipt, state, content, confirmed=scheduled)
 
     @app.get("/move/review")
     def review(request: Request):

@@ -11,6 +11,7 @@ DEMO_DATE = date(2026, 12, 13)  # All attendance days are closed through this da
 FIXTURE = Path(__file__).resolve().parents[1] / "data" / "auto_demo.json"
 THRESHOLD = 60
 GYM = "Demo Fitness"
+INTERNET = "Demo Internet"
 
 
 def initialize(db):

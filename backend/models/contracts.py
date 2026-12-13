@@ -84,11 +84,14 @@ class ScanOverview(BaseModel):
     latest_notice: str | None
 
 
-class SavingsStep(BaseModel):
+class SavingsEvent(BaseModel):
     sponsor: Literal["Photon", "OpenAI", "smol Machines", "Notte", "TraceRoot"]
     status: Literal["used", "local", "running", "skipped", "retry"]
-    detail: str
     updated_at: str
+
+
+class SavingsStep(SavingsEvent):
+    detail: str
 
 
 class SavingsRun(BaseModel):
@@ -98,11 +101,21 @@ class SavingsRun(BaseModel):
     finished_at: str | None
     savings_cents: int | None
     steps: list[SavingsStep]
+    timeline: list[SavingsEvent] = Field(default_factory=list)
 
 
 class VendorReference(BaseModel):
     name: str
     url: str
+
+
+class FreeTrial(BaseModel):
+    source_id: str
+    merchant: str
+    ends_on: str
+    monthly_cents: int
+    state: Literal["active", "verifying", "paused", "cancelled"]
+    receipt: str | None
 
 
 class Transaction(BaseModel):
@@ -115,6 +128,29 @@ class Transaction(BaseModel):
     currency: str
     simulation: bool
     example_vendor: VendorReference | None
+
+
+class TransactionWork(BaseModel):
+    source_id: str
+    label: str
+    state: Literal["working", "waiting"]
+
+
+class TransactionActivity(BaseModel):
+    overview: str | None = None
+    items: list[TransactionWork] = Field(default_factory=list)
+
+
+class VideoFrame(BaseModel):
+    id: int
+    stamp: str
+
+
+class BrowserSession(BaseModel):
+    id: int
+    provider: str
+    active: bool
+    frames: list[VideoFrame]
 
 
 class BrowserFrame(BaseModel):
@@ -133,20 +169,80 @@ class MoveService(BaseModel):
     last_posted_on: str
 
 
+MoveStatus = Literal["scanning","needs_city","review","queued","executing","completed","paused","declined","no_services","old_cancelled","enrolling","enrollment_queued"]
+
+
+class MoveEvent(BaseModel):
+    updated_at: str
+    status: MoveStatus
+
+
 class MovePlan(BaseModel):
+    estimated_old_monthly_avoided_cents: int | None = None
+    plan_number: int | None = None
+    timeline: list[MoveEvent] = Field(default_factory=list)
+    channel: Literal["web", "photon"] = "web"
     updated_at: str
     city: str | None
     date: str
-    status: Literal["scanning","needs_city","review","queued","executing","completed","paused","declined","no_services","old_cancelled","enrolling","enrollment_queued"]
+    status: MoveStatus
     checked: int
     executor: str | None
     services: list[MoveService]
 
 
+class BoardRequest(BaseModel):
+    id: int
+    platform: str
+    content: str
+    received_at: str
+    state: Literal["received","routing","processed"]
+    workflow: Literal["savings","move","gym"] | None
+    workflow_id: int | None = None
+
+
+class ScannedEntry(BaseModel):
+    merchant: str
+    posted_on: str
+    currency: str
+    amount_cents: int
+    result: str
+
+
+class ProviderOperation(BaseModel):
+    sponsor: str
+    provider: str
+    title: str
+    detail: str
+    stamp: str
+    duration_ms: int | None
+    previous_ms: int | None
+    traced: bool
+    ledger: list[ScannedEntry] | None
+
+
+class RequestDetail(BaseModel):
+    includes_gym: bool
+    gym_annual_cents: int | None
+    delivery: str | None
+    photon_inbound_verified: bool
+    id: int
+    reply: str | None
+    operations: list[ProviderOperation]
+    savings: SavingsRun | None
+    move: MovePlan | None
+
+
 class Dashboard(BaseModel):
+    board_requests: list[BoardRequest] = Field(default_factory=list)
+    transaction_activity: TransactionActivity = Field(default_factory=TransactionActivity)
     move_plan: MovePlan | None = None
+    free_trials: list[FreeTrial] = Field(default_factory=list)
+    browser_session: BrowserSession | None = None
     cancellation_frames: list[BrowserFrame] = Field(default_factory=list)
-    demo_invitation: Literal["pending", "sending", "accepted", "paused"] | None = None
+    demo_session: str | None = None
+    demo_auto_approve: bool = True
+    demo_invitation: Literal["pending", "sending", "accepted", "paused", "unavailable"] | None = None
     savings_run: SavingsRun | None = None
     last_chat_provider: str | None = None
     auto_scan: ScanOverview

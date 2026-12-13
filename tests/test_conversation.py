@@ -108,7 +108,7 @@ def test_web_chat_uses_openai_route_and_records_provider(tmp_path, monkeypatch):
     monkeypatch.setenv("RECOUP_DB_PATH", str(tmp_path / "model-route.sqlite3"))
     store.initialize()
     calls = []
-    def route(content, channel):
+    def route(content, channel, *, binding=None):
         calls.append(content)
         return openai_chat.ChatRoute(intent="conversation", reply="Your latest charge was $89.99 at Demo Internet.", purchase=None)
     monkeypatch.setattr(openai_chat, "route", route)
@@ -151,3 +151,76 @@ def test_agent_authors_saved_quote_and_uses_channel_context(tmp_path, monkeypatc
         reply = conversation.respond(db, content, channel="photon", photon_identity="fixture", route=route)
         assert reply["content"] == route.reply and db.execute("SELECT count(*) FROM reward_quotes").fetchone()[0] == 1
     assert contexts[0]["channel"] == "photon" and contexts[0]["transactions"]
+
+
+def test_followup_context_uses_same_conversation_and_verified_receipt(tmp_path, monkeypatch):
+    from backend import moving
+    from backend.integrations import openai_chat
+    monkeypatch.setenv("RECOUP_DB_PATH", str(tmp_path / "followup.sqlite3"))
+    monkeypatch.setenv("RECOUP_OPENAI_ENABLED", "1")
+    monkeypatch.setattr(openai_chat, "provider_key", lambda _: "fixture")
+    store.initialize()
+    with store.database(write=True) as db:
+        send(db, "I'm moving to San José", "my-thread")
+        row = db.execute("SELECT * FROM move_orders").fetchone()
+        moving.progress(db, row, "old_cancelled")
+        db.execute("UPDATE move_orders SET status='old_cancelled', services=?",
+                   (json.dumps([{"merchant":"Demo Internet", "kind":"internet"}]),))
+        send(db, "What were my cancellation fees?", "my-thread")
+        send(db, "Hello from elsewhere", "another-thread")
+        evidence = store.evidence(db, "Demo Fitness Membership Page", "Cancelled", "fixture-receipt")
+        db.execute("INSERT INTO financial_results VALUES(?,?,?,?)", (store.MISSION,"annual_savings",60000,evidence))
+        db.execute("UPDATE mission SET status='completed',terms=?", (json.dumps(TERMS),))
+        answer = send(db, "Can I get proof of my gym cancellation?", "my-thread")
+        assert "fixture-receipt" in answer and "$600.00" in answer
+
+    contexts = []
+    def generate(context, schema, key):
+        contexts.append(context)
+        return schema(intent="conversation", purchase=None, reply="The old end order was confirmed.")
+    monkeypatch.setattr(openai_chat, "_generate", generate)
+    for binding in ("my-thread", "another-thread"):
+        assert conversation.route_message("What about the other one?", "photon", binding=binding)
+    own, other = contexts
+    assert own["move_plan"]["status"] == "old_cancelled" and own["move_plan"]["city"] == moving.CITY
+    assert other["move_plan"] is None
+    assert own["verified_gym_cancellation"]["confirmation_reference"] == "fixture-receipt"
+    assert any("cancellation fees" in row["content"] for row in own["recent_conversation"])
+    assert all("elsewhere" not in row["content"] for row in own["recent_conversation"])
+    assert all("cancellation fees" not in row["content"] for row in other["recent_conversation"])
+
+
+def test_paraphrased_replacement_order_is_bound_to_confirmed_plan(tmp_path, monkeypatch):
+    from backend import moving
+    from backend.integrations import openai_chat
+    monkeypatch.setenv("RECOUP_DB_PATH", str(tmp_path / "replacement.sqlite3"))
+    monkeypatch.setenv("RECOUP_OPENAI_ENABLED", "1")
+    monkeypatch.setenv("RECOUP_DEMO_AUTO_APPROVE", "1")
+    monkeypatch.setattr(openai_chat, "provider_key", lambda _: "fixture")
+    store.initialize()
+    with store.database(write=True) as db:
+        send(db, "I'm moving to San José", "thread")
+        db.execute("UPDATE move_orders SET status='old_cancelled', services=?",
+                   (json.dumps([{"merchant":"Demo Internet","kind":"internet"},
+                                {"merchant":"River City Electric","kind":"electricity"}]),))
+
+    selection = {"services":["electricity"], "destination":"existing_plan_city", "explicit_order":True}
+    def generate(context, schema, key, **options):
+        if schema is openai_chat.ChatRoute:
+            return schema(intent="move_enrollment", purchase=None, reply="I can check that plan.")
+        return schema(**selection)
+    monkeypatch.setattr(openai_chat, "_generate", generate)
+    def turn(content):
+        route = conversation.route_message(content, "photon", binding="thread")
+        with store.database(write=True) as db:
+            reply = conversation.respond(db, content, channel="photon", photon_identity="thread", route=route)
+            return moving.latest(db)["status"], reply["content"]
+
+    assert turn("Please connect just the power there.")[0] == "old_cancelled"
+    selection.update(services=["internet","electricity"], destination="unsupported")
+    assert turn("Connect the pair in Portland.")[0] == "old_cancelled"
+    selection.update(destination="existing_plan_city", explicit_order=False)
+    assert turn("What would it cost to connect the pair?")[0] == "old_cancelled"
+    selection["explicit_order"] = True
+    assert turn("Please connect the pair at the destination we discussed.")[0] == "enrollment_queued"
+    assert turn("Please connect the pair at the destination we discussed.")[0] == "enrollment_queued"

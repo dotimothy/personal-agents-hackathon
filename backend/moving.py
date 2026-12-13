@@ -5,13 +5,13 @@ import uuid
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from backend import browser_activity, discovery, gym_browser, store
-from backend.integrations import smol_scan
+from backend import board_log, browser_activity, discovery, gym_browser, store
+from backend.integrations import scan_tracing, smol_scan
 
 CITY = "San José, California"
 CITY_PATTERN = re.compile(r"\bsan jos[eé]\b", re.I)
 REQUEST = re.compile(r"\b(?:i(?:’m|'m| am) moving|we(?:’re|'re| are) moving|moving (?:to|now)|my move|old (?:place|home|address)|new (?:place|home|address)|relocat(?:e|ing))\b", re.I)
-DECIDE = re.compile(r"(Approve|Decline|Enroll) Move ([0-9a-f]{8})", re.I)
+DECIDE = re.compile(r"(Approve|Decline|Enroll) Move (#[1-9][0-9]*|[0-9a-f]{8})", re.I)
 
 
 def initialize(db):
@@ -19,41 +19,126 @@ def initialize(db):
         id TEXT PRIMARY KEY, binding TEXT NOT NULL, status TEXT NOT NULL, city TEXT, effective TEXT NOT NULL,
         scanned INTEGER NOT NULL DEFAULT 0, executor TEXT, services TEXT NOT NULL DEFAULT '[]',
         expires INTEGER, created_at TEXT NOT NULL)""")
+    if "plan_number" not in {row[1] for row in db.execute("PRAGMA table_info(move_orders)")}:
+        db.execute("ALTER TABLE move_orders ADD COLUMN plan_number INTEGER")
+        db.execute("UPDATE move_orders SET plan_number=rowid")
+    db.execute("CREATE UNIQUE INDEX IF NOT EXISTS move_plan_numbers ON move_orders(plan_number)")
 
 
-def latest(db):
-    row = db.execute("SELECT * FROM move_orders ORDER BY rowid DESC LIMIT 1").fetchone()
+
+def old_monthly_cost(items):
+    bills = [s for s in items if s["kind"] in ("electricity", "internet")]
+    if not bills or len({s["kind"] for s in bills}) != len(bills):
+        return None
+    if any(type(s.get("last_amount_cents")) is not int or s["last_amount_cents"] <= 0 for s in bills):
+        return None
+    return sum(s["last_amount_cents"] for s in bills)
+
+
+def cancellation_total(row):
+    cents = old_monthly_cost(json.loads(row["services"]))
+    return "" if cents is None else f"${cents / 100:,.2f}/month in estimated old-home bills avoided. "
+
+
+def latest(db, plan_number=None):
+    row = db.execute("SELECT * FROM move_orders WHERE (? IS NULL OR plan_number=?) ORDER BY rowid DESC LIMIT 1",
+                     (plan_number, plan_number)).fetchone()
     if row:
-        event = db.execute("SELECT timestamp FROM events WHERE type='move.updated' ORDER BY event_id DESC LIMIT 1").fetchone()
-        return dict(updated_at=event[0] if event else row["created_at"], city=row["city"], status=row["status"], date=row["effective"], checked=row["scanned"],
-                    executor=row["executor"], services=json.loads(row["services"]))
+        history = [dict(item) for item in db.execute("""SELECT timestamp AS updated_at,
+            json_extract(payload,'$.state') AS status FROM events WHERE user_id=? AND type='move.updated'
+            AND json_extract(payload,'$.plan_number')=? ORDER BY event_id""", (store.USER, row["plan_number"]))]
+        items = json.loads(row["services"])
+        confirmed = row["status"] in ("old_cancelled", "enrollment_queued", "enrolling", "completed") or any(
+            step["status"] == "old_cancelled" for step in history)
+        return dict(plan_number=row["plan_number"], updated_at=history[-1]["updated_at"] if history else row["created_at"],
+                    city=row["city"], status=row["status"], date=row["effective"], checked=row["scanned"],
+                    executor=row["executor"], services=items, timeline=history,
+                    estimated_old_monthly_avoided_cents=old_monthly_cost(items) if confirmed else None,
+                    channel="web" if row["binding"] == "web" else "photon")
+
+
+def progress(db, row, state, **extra):
+    store.event(db, "move.updated", {"state": state, "plan_number": row["plan_number"], **extra})
 
 
 def services(row):
     return sorted({s["kind"] for s in json.loads(row["services"]) if s["kind"] in ("internet", "electricity")})
 
 
+def replacement_terms(row):
+    terms = {"internet": "internet at $69.99/month", "electricity": "electricity at $0.25/kWh"}
+    return " and ".join(terms[s] for s in services(row))
+
+
 def enrollment(row):
     if not row["city"]:
-        return ("The merchant confirmed the old home service end orders. If you also want new service, "
-                "reply with the destination city. This demo supports San José, California.")
-    terms = {"internet": "internet at $69.99/month", "electricity": "electricity at $0.25/kWh"}
-    plans = " and ".join(terms[s] for s in services(row))
-    return (f"The demo merchant confirmed the old {' and '.join(services(row))} end orders for {row['effective']}. "
-            f"To enroll in {plans} in {CITY} with $0 setup fees, reply “Enroll Move {row['id'][:8]}” within 10 minutes.")
+        return "Old service end orders confirmed. Text your new city to set up service."
+    plans = replacement_terms(row)
+    return (f"Old service end orders confirmed. For {plans} in {CITY} with $0 setup, "
+            f"reply “Enroll Move #{row['plan_number']}” within 10 minutes.")
+
+def queue_enrollment(db, row):
+    if not row["city"] or not store.demo_auto_approve(db):
+        return enrollment(row)
+    db.execute("UPDATE move_orders SET status='enrollment_queued', expires=unixepoch()+600 WHERE id=?", (row["id"],))
+    progress(db, row, "enrollment_queued", approval="demo")
+    return f"Old service end orders confirmed. New service queued in {row['city']}."
+
 
 def review(row):
     return (f"I checked all {row['scanned']} demo transactions. I can end the old "
             f"{' and '.join(services(row))} service effective {row['effective']} for $0 in cancellation fees. "
             "I’ll confirm the old services have ended before offering new enrollment. Gym, streaming and cloud stay in place. "
-            f"Within 10 minutes, reply “Approve Move {row['id'][:8]}” or “Decline Move {row['id'][:8]}”.")
+            f"Within 10 minutes, reply “Approve Move #{row['plan_number']}” or “Decline Move #{row['plan_number']}”.")
 
 
-def message(db, content, binding, intent=False):
+# City-only replies and enrollment decisions belong to the plan in this conversation.
+ENROLL_BOTH = re.compile(
+    r"(?:(?:please|yes[, ]*|go ahead and|can you|could you)\s+)*(?:set up|sign me up for|enroll me in|start|activate) "
+    r"(?:both(?: (?:new |replacement )?services)?|(?:all |the |my )?(?:new|replacement) services|"
+    r"(?:internet and electricity|electricity and internet))"
+    r"(?: (?:at|for) (?:my |the )?new (?:place|home|address))?(?: in san jos[eé](?:,? california)?)?[.!?]*", re.I)
+
+
+def followup(row, content):
+    """Read-only local answers when the conversation model is unavailable."""
+    words = content.lower()
+    if re.search(r"\b(gym|membership|fitness|refund|cards?|laptop|transactions?)\b", words):
+        return None
+    items = json.loads(row["services"])
+    ended = ", ".join(s["merchant"] for s in items if s["kind"] in ("internet","electricity"))
+    kept = ", ".join(s["merchant"] for s in items if s["kind"] == "portable")
+    result = f"The merchant confirmed end orders for {ended}, effective {row['effective']}, with $0 cancellation fees."
+    if re.search(r"\b(undo|reverse|restore|reconnect|reactivate)\b", words):
+        return "I can show the confirmed end orders. Restoring the old accounts requires contacting the merchants."
+    if re.search(r"\b(keep|kept|remain|untouched|streaming|cloud)\b", words):
+        return f"The move left {kept} in place." if kept else "The move only changed the listed home services."
+    if re.search(r"\b(save|saving|saved|savings|cheaper)\b", words) and not re.search(r"save (me |us )?money", words):
+        kind = "electricity" if re.search(r"\b(power|electricity|electric|energy)\b", words) else None
+        if "internet" in words:
+            kind = None if kind else "internet"
+        if kind:
+            cents = old_monthly_cost([s for s in items if s["kind"] == kind])
+            if cents is not None:
+                return f"${cents / 100:,.2f}/month in estimated old-home {kind} costs avoided. Based on the last bill."
+        return cancellation_total(row) + "Net savings depend on the replacement bills."
+    if re.search(r"\b(price|rate|cost)\b", words) and not re.search(r"\b(old|end|cancel|fee)\b", words):
+        return f"The demo replacement rates for {CITY} are {replacement_terms(row)}, with $0 setup fees."
+    if re.search(r"\b(new|replacement|enroll|next)\b", words):
+        if row["status"] == "completed":
+            return (f"The merchant also confirmed replacement {' and '.join(services(row))} in {row['city']}, "
+                    f"effective {row['effective']}. The rates are " + replacement_terms(row) + ".")
+        return result + " " + enrollment(row)
+    if re.search(r"\b(cancel(?:led|ed|lation|lations)?|end(?:ed)?|confirm(?:ed|ation)?|proof|receipt|when|fee|which services)\b", words):
+        return result
+    return None
+
+
+def message(db, content, binding, intent=False, *, enrollment_intent=False, enrollment_request=None, enrollment_plan=None, local_reply=True):
     decision = DECIDE.fullmatch(content.strip())
     row = db.execute("SELECT * FROM move_orders WHERE binding=? ORDER BY rowid DESC LIMIT 1", (binding,)).fetchone()
     if decision:
-        if not row or row["id"][:8] != decision[2].lower() or row["status"] not in ("review","old_cancelled"):
+        if not row or decision[2].lower() not in (f"#{row['plan_number']}", row["id"][:8]) or row["status"] not in ("review","old_cancelled"):
             return "There is no matching move plan awaiting your approval."
         action = decision[1].lower()
         if row["status"] == "old_cancelled" and (action != "enroll" or not row["city"]):
@@ -65,26 +150,57 @@ def message(db, content, binding, intent=False):
                              (state, row["id"])).rowcount
         if not changed:
             return "The move approval expired. Ask me to review your move again."
-        store.event(db, "move.updated", {"state":state})
+        progress(db, row, state)
         return "I’ve queued the approved service changes. I’ll check the merchant record and message you." if state != "declined" else "I’ve closed the move plan."
     city = CITY_PATTERN.search(content)
     city_only = re.fullmatch(r"san jos[eé](?:,?\s+(?:ca|california))?[.!]?", content.strip(), re.I)
+    if row and row["status"] in ("old_cancelled", "completed"):
+        if city_only or ENROLL_BOTH.fullmatch(content.strip()):
+            if row["status"] == "completed":
+                return f"Your replacement services in {row['city']} are already confirmed for {row['effective']}."
+            if city:
+                db.execute("UPDATE move_orders SET city=? WHERE id=?", (CITY,row["id"]))
+                row = db.execute("SELECT * FROM move_orders WHERE id=?", (row["id"],)).fetchone()
+            db.execute("UPDATE move_orders SET expires=unixepoch()+600 WHERE id=?", (row["id"],))
+            return queue_enrollment(db, row)
+        if enrollment_intent:
+            if row["status"] == "completed":
+                return f"Your replacement services in {row['city']} are already confirmed for {row['effective']}."
+            if enrollment_request and enrollment_request.explicit_order and enrollment_plan == row["plan_number"]:
+                if enrollment_request.destination == "unsupported":
+                    return f"The demo can set up replacement services in {CITY} only. Your old end orders are confirmed."
+                if set(enrollment_request.services) != set(services(row)):
+                    return f"This move supports the bundle of {' and '.join(services(row))}. Which services would you like to review?"
+                destination = enrollment_request.destination
+                if destination == "san_jose" or (destination == "existing_plan_city" and row["city"] == CITY):
+                    db.execute("UPDATE move_orders SET city=?,expires=unixepoch()+600 WHERE id=?", (CITY,row["id"]))
+                    row = db.execute("SELECT * FROM move_orders WHERE id=?", (row["id"],)).fetchone()
+                    return queue_enrollment(db, row)
+            if not row["city"]:
+                return enrollment(row)
+            return (f"The supported bundle for {row['city']} is {replacement_terms(row)}. "
+                    "Reply “set up both services” to request that bundle.")
+        # Let the grounded model answer free-form questions, even if it classified one as a move.
+        if local_reply or intent:
+            reply = followup(row, content)
+            if reply or not intent:
+                return reply
+            return (f"Your move to {row['city']} is complete." if row["status"] == "completed"
+                    else enrollment(row))
+        return None
+    if enrollment_intent and row and row["status"] in ("enrollment_queued", "enrolling"):
+        return "Your replacement enrollment is already queued. I’ll send the merchant confirmation when it’s verified."
+    if enrollment_intent:
+        return "I need a confirmed old-service cancellation plan in this conversation before I can enroll replacement services."
     if not intent and not city_only and not (row and row["status"] == "needs_city" and city):
         return None
-    if row and row["status"] == "old_cancelled":
-        if city:
-            db.execute("UPDATE move_orders SET city=? WHERE id=?", (CITY,row["id"]))
-            row = db.execute("SELECT * FROM move_orders WHERE id=?", (row["id"],)).fetchone()
-            store.event(db, "move.updated", {"state":"old_cancelled"})
-        db.execute("UPDATE move_orders SET expires=unixepoch()+600 WHERE id=?", (row["id"],))
-        return enrollment(row)
     if row and row["status"] in ("queued", "executing", "enrollment_queued", "enrolling", "completed", "paused"):
         return {"enrolling":"I’m verifying the new enrollment.", "enrollment_queued":"New enrollment is queued.", "queued":"Your approved cancellations are queued.", "executing":"I’m scheduling and verifying the approved services.",
                 "completed":"The merchant confirmed the old-service end orders and new-service enrollments.",
                 "paused":"The merchant check needs review. I haven’t repeated the order."}[row["status"]]
     if row and row["status"] in ("needs_city","review") and city and services(row):
         db.execute("UPDATE move_orders SET status='review',city=?,expires=unixepoch()+600 WHERE id=?", (CITY,row["id"]))
-        store.event(db,"move.updated",{"state":"review"})
+        progress(db, row, "review")
         return review(row)
     if row and row["status"] == "scanning":
         if city:
@@ -94,10 +210,10 @@ def message(db, content, binding, intent=False):
         db.execute("UPDATE move_orders SET expires=unixepoch()+600 WHERE id=?", (row["id"],))
         return review(row)
     today = datetime.now(ZoneInfo("America/Los_Angeles")).date().isoformat()
-    db.execute("INSERT INTO move_orders(id,binding,status,city,effective,created_at) VALUES(?,?,'scanning',?,?,?)",
-               (uuid.uuid4().hex, binding, CITY if city else None, today, store.now()))
+    new_plan = db.execute("INSERT INTO move_orders(id,binding,status,city,effective,created_at,plan_number) SELECT ?,?,'scanning',?,?,?,COALESCE(MAX(plan_number),0)+1 FROM move_orders RETURNING plan_number",
+               (uuid.uuid4().hex, binding, CITY if city else None, today, store.now())).fetchone()
     store.event(db,"move.requested",{})
-    store.event(db,"move.updated",{"state":"scanning"})
+    progress(db, new_plan, "scanning")
     return ("I’ll scan all your demo transactions for services to move to San José today." if city else
             "I’ll scan all your demo transactions for services tied to your old home and send the cancellation plan.")
 
@@ -111,8 +227,24 @@ def notify(db, row, text):
                    (row["binding"],key,key,mid))
 
 
+def resume_requested_review(db):
+    """Continue a saved, unsubmitted move under the demo's request-based approval policy."""
+    if not store.demo_auto_approve(db):
+        return False
+    today = datetime.now(ZoneInfo("America/Los_Angeles")).date().isoformat()
+    row = db.execute("""SELECT * FROM move_orders m WHERE status='review' AND effective=? AND scanned>0
+        AND NOT EXISTS (SELECT 1 FROM move_orders n WHERE n.binding=m.binding AND n.rowid>m.rowid)
+        ORDER BY rowid LIMIT 1""", (today,)).fetchone()
+    if row is None or not services(row):
+        return False
+    db.execute("UPDATE move_orders SET status='queued', expires=unixepoch()+600 WHERE id=?", (row["id"],))
+    progress(db, row, "queued", approval="original_request")
+    return True
+
+
 def tick_locked():
     with store.database(write=True) as db:
+        resume_requested_review(db)
         row = db.execute("""SELECT * FROM move_orders WHERE status IN ('scanning','queued','executing','enrollment_queued','enrolling')
                             ORDER BY rowid LIMIT 1""").fetchone()
         if not row:
@@ -125,42 +257,53 @@ def tick_locked():
             if db.execute("SELECT unixepoch() >= ?",(row["expires"],)).fetchone()[0]:
                 db.execute("UPDATE move_orders SET status=? WHERE id=?", ("review" if state=="queued" else "old_cancelled",row["id"]))
                 notify(db,row,"Approval expired before dispatch. Ask me to review the move again.")
-                store.event(db,"move.updated",{})
+                progress(db, row, "review" if state == "queued" else "old_cancelled")
                 return
             db.execute("UPDATE move_orders SET status=? WHERE id=?", (active,row["id"]))
             if state == "queued":
                 browser_activity.begin(db)
-            store.event(db,"move.updated",{"state":active})
+            progress(db, row, active)
     if state == "scanning":
-        found, executor = smol_scan.analyze_move(rows)
+        with scan_tracing.measure("move.scan_ledger") as scan:
+            found, executor = smol_scan.analyze_move(rows)
         with store.database(write=True) as db:
+            board_log.scanned(db, "move", row["plan_number"], rows, found, executor, scan.ms, scan.traced)
             supported = any(s["kind"] in ("internet","electricity") for s in found)
             status = "review" if supported else "no_services"
+            if supported and store.demo_auto_approve(db):
+                status = "queued"
             db.execute("""UPDATE move_orders SET status=?,services=?,scanned=?,executor=?,expires=unixepoch()+600
                           WHERE id=?""", (status,json.dumps(found),len(rows),executor,row["id"]))
             updated = db.execute("SELECT * FROM move_orders WHERE id=?", (row["id"],)).fetchone()
             text = review(updated) if status=="review" else ("Which city are you moving to? Try San José for this demo."
                      if supported else "I checked the full ledger and found no supported recurring home service.")
+            if status == "queued":
+                text = f"I reviewed {len(rows)} transactions. Demo auto-approval queued the old home service cancellations with $0 fees."
             notify(db, updated, text)
-            store.event(db,"move.updated",{"state":status})
+            progress(db, row, status)
         return
     ending = state in ("queued", "executing")
     order = dict(action="end" if ending else "start", order=row["id"], address="Current Demo Home" if ending else row["city"], date=row["effective"], services=",".join(services(row)))
     if state in ("queued", "enrollment_queued"):
         try:
-            gym_browser.schedule_move(order, browser_activity.capture)
+            with browser_activity.order("move", row["plan_number"], order["services"]):
+                gym_browser.schedule_move(order, browser_activity.capture)
         except Exception:
             pass  # A submission may have committed. Reconcile through a fresh browser.
-    confirmed = gym_browser.verify_move(order)
+    with scan_tracing.measure("move.verify_order") as check:
+        confirmed = gym_browser.verify_move(order)
     status = ("old_cancelled" if ending else "completed") if confirmed else "paused"
     with store.database(write=True) as db:
         db.execute("UPDATE move_orders SET status=?,expires=unixepoch()+600 WHERE id=?", (status,row["id"]))
-        store.event(db,"move.updated",{"state":status,"reference":row["id"] if confirmed else None})
+        board_log.operation(db, "move", row["plan_number"], "Notte", "Verify Merchant Record",
+                            f"Read /move/status for {order['services']}. " +
+                            ("Merchant confirmed the order." if confirmed else "Merchant confirmation missing; workflow paused."),
+                            "Independent Chromium", check.ms, traced=check.traced)
+        progress(db, row, status)
         if status == "old_cancelled":
-            notify(db,row,enrollment(row))
+            notify(db,row,cancellation_total(row) + queue_enrollment(db, row))
             return
-        notify(db,row, f"The demo merchant confirmed the old-service end orders and new enrollments for {CITY}, "
-               f"effective {row['effective']}. Reference {row['id'][:8]}." if confirmed else
+        notify(db,row, cancellation_total(row) + f"New service confirmed for {CITY}. Replacement bills determine net savings." if confirmed else
                "I paused the move because the independent merchant record did not confirm all service changes.")
 
 

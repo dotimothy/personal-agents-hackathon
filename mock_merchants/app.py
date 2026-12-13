@@ -7,9 +7,10 @@ import os
 import secrets
 import sqlite3
 from contextlib import asynccontextmanager, closing, contextmanager
-from html import escape
 from pathlib import Path
 from urllib.parse import parse_qs
+
+from mock_merchants import offers, portal, ticket, transactions, trials
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse
@@ -31,6 +32,8 @@ async def lifespan(app):
     app.state.signing_key = secrets.token_bytes(32)
     with database() as db:
         db.execute("PRAGMA journal_mode=WAL")
+        trials.initialize(db)
+        ticket.initialize(db)
         db.execute("""
             CREATE TABLE IF NOT EXISTS membership (
                 id INTEGER PRIMARY KEY CHECK (id=1),
@@ -67,26 +70,29 @@ def page(title, record, action=""):
         ("effective_date", "Cancellation Effective Date", record["effective_date"]),
         ("confirmation_reference", "Confirmation Reference", record["confirmation_reference"] or "Pending"),
     ]
-    rows = []
-    for key, label, text in labels:
-        value = "" if record[key] is None else str(record[key])
-        rows.append(f'<dt>{label}</dt><dd id="{key}" data-value="{escape(value)}">{escape(text)}</dd>')
-    return HTMLResponse(f"""<!doctype html><html lang="en"><head>
-        <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-        <title>{title} | Demo Fitness</title><style>
-        body{{font:1rem/1.6 system-ui;background:#faf3e0;color:#172a21;margin:0}}
-        main{{max-width:34rem;margin:3rem auto;padding:2rem;background:white;border:2px solid;border-radius:1rem}}
-        h1{{line-height:1.2}}dl{{display:grid;grid-template-columns:auto 1fr;gap:.6rem}}
-        dd{{font-weight:bold;margin:0}}a,button{{color:#166534}}button{{padding:.6rem;font:inherit}}
-        </style></head><body><main><strong>Demo Fitness · Local Simulation</strong>
-        <h1>{title}</h1><dl>{''.join(rows)}</dl>{action}</main></body></html>""",
-        headers={"Cache-Control": "no-store", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'"},
-    )
+    rows = "".join(portal.field(label, text, key, record[key] if record[key] is not None else "")
+                   for key, label, text in labels)
+    ended = record["status"] == "cancelled"
+    reviewing = title == "Review Cancellation Terms"
+    intro = ("Your cancellation was recorded. Keep the confirmation reference for your records." if ended else
+             "Check the effective date and final fee before ending your membership." if reviewing else
+             "Manage your monthly dues and review your membership terms.")
+    details = '<details><summary>Membership Billing Details</summary><p>Monthly dues are billed until the membership ends on the effective date shown above.</p></details>'
+    return portal.render("gym", title, intro, "Monthly Membership", "Membership Dues",
+                         portal.money(record["monthly_price_cents"]) + "/mo", "Demo Fitness monthly billing",
+                         "Membership Details", "Cancelled" if ended else "Active",
+                         f'<dl>{rows}</dl>{details}<div class="actions">{action}</div>', confirmed=ended)
 
 
 @app.get("/health")
 def health():
     return {"status": "ok", "simulation": True}
+
+
+@app.get("/transactions/{source_id}")
+def transaction_receipt(source_id: str, agent: bool = False):
+    with database() as db:
+        return transactions.receipt(source_id, db, agent)
 
 
 @app.get("/")
@@ -97,7 +103,7 @@ def account():
     action = ""
     if record["status"] == "active":
         label = "Manage Membership" if os.getenv("RECOUP_GYM_NEW_LABELS") == "1" else "Review Cancellation"
-        action = f'<a href="/gym/review">{label}</a>'
+        action = f'<a class="cta" href="/gym/review">{label}</a>'
     return page("Your Membership", record, action)
 
 
@@ -113,8 +119,7 @@ def review():
     with database() as db:
         record = final_terms(db)
     label = "End Membership" if os.getenv("RECOUP_GYM_NEW_LABELS") == "1" else "Confirm Cancellation"
-    form = f"""<p>Your membership stays active through the end of the current term.</p>
-        <form action="/gym/cancel" method="post">
+    form = f"""<form action="/gym/cancel" method="post">
         <input type="hidden" name="terms" value="{signature(record)}">
         <button type="submit">{label}</button></form>
         <a href="/gym">Keep Membership</a>"""
@@ -142,7 +147,9 @@ async def cancel(request: Request):
 def public_offer():
     fixture = Path(__file__).resolve().parents[1] / "data" / "auto_demo.json"
     offer = json.loads(fixture.read_text())["internet"]["offer"]
-    return "<pre>" + escape(json.dumps(offer, indent=2)) + "</pre>"
+    return offers.sheet(offer)
 
 from mock_merchants import move
 move.install(app, database, signature)
+trials.install(app, database, signature)
+ticket.install(app, database, signature)

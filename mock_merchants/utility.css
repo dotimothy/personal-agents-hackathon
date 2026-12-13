@@ -1,0 +1,22 @@
+.utility-account { --brand:#005b63; --muted:#4c6066; background:#f1f5f5; }
+.utility-account header { background:white; }
+.utility-bar,.utility-account nav div,.utility-account main { width:min(1080px,calc(100% - 40px)); margin:auto; }
+.utility-bar { display:flex; align-items:center; justify-content:space-between; min-height:68px; gap:12px; }
+.utility-bar b { display:flex; align-items:center; gap:10px; color:#073d45; font-size:22px; letter-spacing:-.035em; }
+.utility-bar i { display:grid; place-items:center; width:34px; height:36px; border-radius:4px 12px; background:#d7e877; font:bold 30px Georgia,serif; }
+.utility-bar span,.section-label { font-size:13px; color:var(--muted); }
+.utility-account nav { background:#073d45; }.utility-account nav div { display:flex; gap:24px; }
+.utility-account nav a { color:white; padding:12px 0; text-decoration:none; font-size:14px; }
+.utility-account nav a:hover,.history a:hover span { text-decoration:underline; }
+.utility-account main { padding:26px 0; }.section-label { margin-bottom:12px; }
+.utility-grid { display:grid; grid-template-columns:minmax(210px,1fr) minmax(300px,2fr); align-items:start; gap:20px; }
+.utility-panels { display:grid; gap:14px; }
+.utility-panels section,.utility-account .summary { border:1px solid #c7d6d6; border-radius:6px; background:white; padding:22px; }
+.utility-account .summary { color:white; background:#074b53; border-top:5px solid #c7df69; }
+.summary span { font-size:14px; }.summary strong { display:block; font-size:clamp(30px,4vw,48px); letter-spacing:-.045em; overflow-wrap:anywhere; }
+.summary p,.bill-note { font-size:13px; margin-top:12px; }.bill-note { color:var(--muted); }
+.history { padding:0; margin:12px 0 0; list-style:none; }
+.history a { display:grid; grid-template-columns:100px 1fr auto; gap:14px; align-items:center; padding:9px 0; text-decoration:none; font-size:14px; }
+.history a[aria-current] span { text-decoration:underline; }.history i { display:block; background:#eef4f3; height:9px; border-radius:3px; }
+.history i i {background:#398e91;}.history [aria-current] i i {background:#075259;}
+@media(max-width:640px){.utility-grid{grid-template-columns:1fr;gap:12px}.utility-bar,.utility-account nav div,.utility-account main{width:calc(100% - 28px)}.utility-account nav div{gap:12px;flex-wrap:wrap}.utility-bar span{font-size:11px}.utility-bar b{font-size:18px}.utility-account .summary,.utility-panels section{padding:16px}.history a{gap:8px;grid-template-columns:90px 1fr auto}}

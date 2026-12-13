@@ -5,6 +5,7 @@ from contextlib import ExitStack, contextmanager
 from typing import TypedDict
 from urllib.parse import urlsplit
 
+from backend import browser_activity
 from playwright.sync_api import Page, sync_playwright
 
 
@@ -73,7 +74,7 @@ def read_membership() -> Membership:
 
 
 @contextmanager
-def action_page(entry):
+def action_page(entry, *, record=True):
     from backend.integrations import notte_browser
     from backend.integrations.credentials import provider_key
 
@@ -89,6 +90,8 @@ def action_page(entry):
                 provider = "Local Chromium (Notte Unavailable)"
         if page is None:
             page = stack.enter_context(merchant_page(entry))
+        if record:
+            stack.enter_context(browser_activity.watch(page, provider))
         yield page, provider
 
 
@@ -96,7 +99,7 @@ def cancel_membership(*, expected_terms: dict | None = None, on_page=None) -> Me
     approved = expected_terms if expected_terms is not None else {
         "fee_cents": 0, "monthly_price_cents": 5000, "effective_date": "2027-01-01",
     }
-    with action_page("/gym") as (page, provider):
+    with action_page("/gym", record=on_page is not None) as (page, provider):
         if on_page:
             on_page(provider, "Membership", page)
         account = observed(page)
@@ -109,8 +112,10 @@ def cancel_membership(*, expected_terms: dict | None = None, on_page=None) -> Me
         material = ("fee_cents", "monthly_price_cents", "effective_date")
         if review["fee_cents"] != 0 or any(review[key] != approved.get(key) for key in material):
             raise TermsChanged("The final cancellation terms differ from the approval")
+        browser_activity.action(provider, "Check Cancellation Terms", "Reviewed the price, effective date and zero fee at /gym/review")
         with page.expect_response(lambda response: response.url.endswith("/gym/cancel")) as submission:
             page.locator('form[action="/gym/cancel"] button[type="submit"]').click()
+        browser_activity.action(provider, "Submit Cancellation", f"Clicked the cancellation button · POST /gym/cancel · HTTP {submission.value.status}")
         if submission.value.status == 409:
             raise TermsChanged("The merchant terms changed during submission")
         if not submission.value.ok:
@@ -120,6 +125,37 @@ def cancel_membership(*, expected_terms: dict | None = None, on_page=None) -> Me
         if on_page:
             on_page(provider, "Merchant Response", page)
         return observed(page)
+
+
+def parse_offer(markdown):
+    """Read either the legacy JSON catalog or the merchant's visible broadband fact sheet."""
+    import json
+    import re
+    from decimal import Decimal
+
+    text = markdown.strip()
+    if text.startswith("```") and text.endswith("```"):
+        text = text.split("\n", 1)[1][:-3].strip()
+    if text.startswith("{"):
+        return json.loads(text)
+    rows = {}
+    for line in text.splitlines():
+        cells = [cell.strip().strip("*").strip() for cell in line.strip().strip("|").split("|")]
+        if len(cells) == 2:
+            rows[cells[0]] = cells[1].replace(r"\_", "_")
+    def cents(label):
+        value = rows[label]
+        if not re.fullmatch(r"\$[0-9]+\.[0-9]{2}", value):
+            raise ValueError("Invalid rate on the offer sheet")
+        return int(Decimal(value[1:]) * 100)
+    return dict(source_id=rows["Offer Reference"], service=rows["Service"], address_id=rows["Service Area"],
+                download_mbps=int(rows["Download Speed"].removesuffix(" Mbps")),
+                upload_mbps=int(rows["Upload Speed"].removesuffix(" Mbps")), data_allowance=rows["Data Allowance"].lower(),
+                contract_months=int(rows["Contract Length"].removesuffix(" months")), currency=rows["Currency"],
+                effective_on=rows["Available From"], price_guaranteed_through=rows["Price Guaranteed Through"],
+                eligible_for_existing_account=rows["Existing Customer Eligibility"] == "Yes",
+                base_monthly_cents=cents("Base Monthly Price"), monthly_fees_cents=cents("Monthly Fees"),
+                monthly_taxes_cents=cents("Monthly Taxes"), setup_fee_cents=cents("Setup Fee"), exit_fee_cents=cents("Early Exit Fee"))
 
 
 def read_catalog_offer():
@@ -144,9 +180,7 @@ def read_catalog_offer():
                           headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
         with urlopen(request, timeout=15) as response:
             markdown = json.loads(response.read(131072))["markdown"].strip()
-        if markdown.startswith("```") and markdown.endswith("```"):
-            markdown = markdown.split("\n", 1)[1][:-3].strip()
-        offer = json.loads(markdown)
+        offer = parse_offer(markdown)
         if not isinstance(offer, dict) or not offer.get("source_id"):
             raise ValueError("Unrecognized catalog record")
         return offer, "Read public offer with Notte"
@@ -167,8 +201,11 @@ def schedule_move(order, on_page):
         for key in ("order", "address", "date", "services", "action"):
             if page.locator(f'form input[name="{key}"]').input_value() != order[key]:
                 raise TermsChanged("Move terms changed")
+        browser_activity.action(provider, "Check Order Terms", "Matched the service, address, action and effective date at /move/review")
         with page.expect_response(lambda r: r.url.endswith("/move/submit")) as response:
             page.get_by_role("button", name="Cancel Old Services" if order["action"] == "end" else "Enroll New Services").click()
+        button = "Cancel Old Services" if order["action"] == "end" else "Enroll New Services"
+        browser_activity.action(provider, "Submit Merchant Order", f"Clicked ‘{button}’ · POST /move/submit · HTTP {response.value.status}")
         if response.value.ok:
             on_page(provider, stage + " Receipt", page)
 
@@ -177,3 +214,58 @@ def verify_move(order):
     with merchant_page("/move/status?" + order_query(order)) as page:
         state = page.locator("#order-state")
         return state.get_attribute("data-state") == "Scheduled" and state.get_attribute("data-order") == order["order"]
+
+
+def cancel_trial(trial):
+    entry = "/trials/" + trial["source_id"]
+    receipt = "/transactions/" + trial["source_id"] + "?agent=true"
+    with action_page(receipt) as (page, provider):
+        page.get_by_role("link", name="Open Subscription").click()
+        page.get_by_role("link", name="Manage Renewal").click()
+        page.get_by_text("Renewal Terms", exact=True).click()
+        form = page.locator("#trial")
+        expected = {"account":trial["source_id"], "merchant":trial["merchant"], "ends":trial["ends_on"],
+                    "price":str(trial["monthly_cents"]), "fee":"0", "status":"active"}
+        if any(form.get_attribute("data-"+key) != value for key,value in expected.items()):
+            raise TermsChanged("The trial account or renewal terms changed.")
+        button = page.get_by_role("button", name="Cancel Free Trial")
+        button.focus()
+        with page.expect_response(lambda response: response.url.endswith(entry + "/cancel")) as submission:
+            button.click()
+        if not submission.value.ok:
+            raise TermsChanged("The merchant did not accept the trial cancellation.")
+        page.locator('#trial[data-status="cancelled"]').wait_for()
+
+
+def verified_trial(trial):
+    with merchant_page("/trials/" + trial["source_id"]) as page:
+        record = page.locator("#trial")
+        expected = {"account":trial["source_id"], "merchant":trial["merchant"], "ends":trial["ends_on"],
+                    "price":str(trial["monthly_cents"]), "fee":"0", "status":"cancelled"}
+        if all(record.get_attribute("data-"+k) == v for k,v in expected.items()):
+            return record.get_attribute("data-receipt")
+        return None
+
+
+def cancel_concert_ticket(paid_cents):
+    with action_page("/ticket/order?agent=true") as (page, _provider):
+        page.get_by_role("link", name="Review Ticket Cancellation").click()
+        record = page.locator("#ticket-order")
+        expected = {"source": "demo_john_summit", "price": str(paid_cents), "refund": str(paid_cents),
+                    "fee": "0", "status": "valid"}
+        if any(record.get_attribute("data-" + k) != v for k, v in expected.items()):
+            raise TermsChanged("The ticket no longer qualifies for a full, fee-free refund.")
+        with page.expect_response(lambda r: r.url.endswith("/ticket/cancel")) as response:
+            page.get_by_role("button", name="Cancel Ticket").click()
+        if not response.value.ok:
+            raise TermsChanged("Ticket cancellation was not accepted.")
+
+
+def verified_concert_ticket(paid_cents):
+    with merchant_page("/ticket/order") as page:
+        record = page.locator("#ticket-order")
+        expected = {"source": "demo_john_summit", "status": "cancelled", "fee": "0",
+                    "price": str(paid_cents), "refund": str(paid_cents)}
+        if all(record.get_attribute("data-" + k) == v for k,v in expected.items()):
+            return record.get_attribute("data-receipt") or None
+        return None

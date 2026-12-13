@@ -31,6 +31,15 @@ def transactions(db, user_id, limit=-1):
                          ORDER BY posted_on DESC, source_id DESC LIMIT ?""", (user_id, limit))
 
 
+def billed_transaction(db, user_id, account, merchant, cents, *, as_of, posted_on=None):
+    row = db.execute("""SELECT source_id FROM transactions
+        WHERE user_id=? AND account_id=? AND merchant=? AND amount_cents=? AND currency='USD'
+          AND posted_on<=? AND posted_on=COALESCE(?, posted_on)
+        ORDER BY posted_on DESC, source_id DESC LIMIT 1""",
+        (user_id, account, merchant, cents, as_of, posted_on)).fetchone()
+    return row[0] if row else None
+
+
 def gym_recurrence(db, user_id):
     charges = db.execute("""
         SELECT source_id, posted_on, amount_cents FROM transactions

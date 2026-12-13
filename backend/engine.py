@@ -4,7 +4,7 @@ import json
 import time
 from datetime import UTC, datetime, timedelta
 
-from backend import browser_activity, gym_browser, store
+from backend import board_log, browser_activity, gym_browser, store
 from backend.models.contracts import GymTerms, Membership
 
 
@@ -12,7 +12,7 @@ class Conflict(Exception):
     pass
 
 
-def decide(db, revision, approve, *, standing=False):
+def decide(db, revision, approve, *, standing=False, demo=False):
     row = store.current(db)
     if row["revision"] != revision or row["status"] != "awaiting_approval":
         raise Conflict("The mission has changed. Review the current terms.")
@@ -25,7 +25,10 @@ def decide(db, revision, approve, *, standing=False):
         ).lastrowid
         db.execute("UPDATE mission SET approval_id=? WHERE id=?", (approval, store.MISSION))
         store.transition(db, "queued", "mission.approved")
-        if standing:
+        if demo:
+            store.event(db, "demo.approved", {"action": "gym_cancel", "revision": revision})
+            store.message(db, "assistant", "Demo auto-approval covered the gym cancellation. I’ll recheck the merchant terms before submitting.")
+        elif standing:
             store.message(db, "assistant", "Your standing permission covers the unused Demo Fitness membership. I’ll confirm its terms before submitting.")
         else:
             store.message(db, "assistant", "You approved the Demo Fitness cancellation. I’ll check the terms again before submitting it.")
@@ -37,7 +40,8 @@ def decide(db, revision, approve, *, standing=False):
 
 def pause(db, explanation):
     store.transition(db, "paused", "mission.paused", explanation)
-    store.message(db, "assistant", explanation)
+    mid = store.message(db, "assistant", explanation)
+    board_log.whatsapp_update(db, "gym", 1, f"paused-{store.current(db)['revision']}", explanation, message_id=mid)
 
 
 def read(adapter):
@@ -67,6 +71,8 @@ def research(adapter):
             return
         db.execute("UPDATE mission SET terms=?,approval_id=NULL WHERE id=?", (json.dumps(terms(member)), store.MISSION))
         store.transition(db, "awaiting_approval", "mission.awaiting_approval")
+        if store.demo_auto_approve(db):
+            return
         store.message(db, "assistant", f"Demo Fitness lists a ${member.monthly_price_cents/100:.2f} monthly membership. "
                       f"Cancellation takes effect {member.effective_date} with a $0 fee. Review the mission to approve or decline.")
 
@@ -96,7 +102,8 @@ def submit(adapter):
         store.transition(db, "executing", "browser.started")
     try:
         if adapter is gym_browser:
-            adapter.cancel_membership(expected_terms=expected, on_page=browser_activity.capture)
+            with browser_activity.order("gym", 1, "Demo Fitness"):
+                adapter.cancel_membership(expected_terms=expected, on_page=browser_activity.capture)
         else:
             adapter.cancel_membership(expected_terms=expected)
     except Exception:
@@ -107,10 +114,15 @@ def submit(adapter):
 
 
 def verify(adapter):
-    member = read(adapter)
+    from backend.integrations import scan_tracing
+    with scan_tracing.measure("gym.verify_membership") as check:
+        member = read(adapter)
     with store.database(write=True) as db:
         row = store.current(db)
         evidence_id = observe(db, member)
+        board_log.operation(db, "gym", 1, "Notte", "Verify Membership",
+                            f"Read /gym in a fresh session. Merchant status: {member.status}.",
+                            "Independent Chromium" if adapter is gym_browser else "Local Adapter", check.ms, traced=check.traced)
         if member.status != "cancelled" or not member.confirmation_reference or terms(member) != json.loads(row["terms"]):
             pause(db, "The independent membership check did not confirm the authorized cancellation. No savings were recorded.")
             return
@@ -118,8 +130,10 @@ def verify(adapter):
                    (store.MISSION, "annual_savings", member.monthly_price_cents * 12, evidence_id))
         store.event(db, "subscription.cancelled", {"evidence_id": evidence_id})
         store.transition(db, "completed", "mission.completed")
-        store.message(db, "assistant", f"Demo Fitness confirms cancellation effective {member.effective_date}. "
-                      f"Your estimated annual savings are ${member.monthly_price_cents * 12/100:.2f}.")
+        text = (f"Demo Fitness confirms cancellation effective {member.effective_date}. "
+                f"Your estimated annual savings are ${member.monthly_price_cents * 12/100:.2f}.")
+        mid = store.message(db, "assistant", text)
+        board_log.whatsapp_update(db, "gym", 1, "verified", text, message_id=mid)
 
 
 def tick(adapter):
@@ -137,8 +151,14 @@ def tick(adapter):
             "executing": (verify, "completed"),
             "verifying": (verify, "completed"),
         }
-        with store.database() as db:
+        with store.database(write=True) as db:
             row = store.current(db)
+            if row["status"] == "awaiting_approval" and store.demo_auto_approve(db):
+                requested = db.execute("""SELECT 1 FROM events WHERE user_id=? AND
+                    type IN ('savings.requested','gym.cancellation_requested') LIMIT 1""", (store.USER,)).fetchone()
+                if requested:
+                    decide(db, row["revision"], True, demo=True)
+                return
         if row["status"] not in actions:
             return
         action, expected = actions[row["status"]]

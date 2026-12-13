@@ -2,15 +2,17 @@ import asyncio
 import json
 import logging
 import os
+from pathlib import Path
 from contextlib import asynccontextmanager, contextmanager
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from backend import auto_mode, browser_activity, card_quotes, conversation, discovery, engine, moving, rewards, savings_activity, store, vendors
+from backend import board_log, auto_mode, browser_activity, card_quotes, conversation, discovery, engine, free_trials, moving, rewards, savings_activity, store, transaction_activity, vendors
+from backend import concert
 from backend.integrations import local_mail, scan_tracing
-from backend.models.contracts import AutoPermissions, MailApproval, CardEdit, CardInput, Dashboard, MessageInput, Mission, PurchaseInput, Revision, Transaction
+from backend.models.contracts import BrowserSession, RequestDetail, AutoPermissions, MailApproval, CardEdit, CardInput, Dashboard, MessageInput, Mission, PurchaseInput, Revision, Transaction
 
 log = logging.getLogger(__name__)
 
@@ -30,6 +32,8 @@ async def worker(stop, adapter):
         try:
             await asyncio.to_thread(engine.tick, adapter)
             await asyncio.to_thread(moving.tick)
+            await asyncio.to_thread(concert.tick)
+            await asyncio.to_thread(free_trials.tick)
         except Exception:
             log.error("Local mission worker could not access the demo store.")
         try:
@@ -102,9 +106,39 @@ def dashboard():
         last = db.execute("""SELECT json_extract(payload, '$.provider') FROM events
                              WHERE user_id=? AND type='message.created'
                              AND json_extract(payload, '$.provider') IS NOT NULL
-                             ORDER BY event_id DESC LIMIT 1""", (store.USER,)).fetchone()
-        return dict(store.dashboard(db), move_plan=moving.latest(db), cancellation_frames=browser_activity.frames(db),
-                    demo_invitation=savings_activity.pending_invitation(db), savings_run=savings_activity.latest(db), last_chat_provider=last[0] if last else None, auto_scan=auto_mode.overview(db), photon_enabled=os.environ.get("RECOUP_PHOTON_ENABLED") == "1")
+                             AND json_extract(payload, '$.message_id') > ?
+                             ORDER BY event_id DESC LIMIT 1""", (store.USER, store.local_chat_cutoff(db))).fetchone()
+        move_plan, savings_run = moving.latest(db), savings_activity.latest(db)
+        return dict(
+            store.dashboard(db), board_requests=board_log.feed(db), move_plan=move_plan, cancellation_frames=browser_activity.frames(db),
+            browser_session=browser_activity.latest_session(db), free_trials=free_trials.snapshot(db),
+            demo_session=store.current(db)["created_at"] if os.getenv("RECOUP_DEMO_RESTART_FILE") else None,
+            demo_auto_approve=store.demo_auto_approve(db), demo_invitation=savings_activity.pending_invitation(db),
+            savings_run=savings_run, last_chat_provider=last[0] if last else None, auto_scan=auto_mode.overview(db),
+            photon_enabled=os.environ.get("RECOUP_PHOTON_ENABLED") == "1",
+            transaction_activity=transaction_activity.snapshot(db, savings_run, move_plan),
+        )
+
+
+@app.post("/demo/restart", status_code=202, dependencies=[Depends(mutation)])
+def restart_demo():
+    destination = os.getenv("RECOUP_DEMO_RESTART_FILE")
+    if os.getenv("RECOUP_DEMO_WAIT") != "1" or not destination:
+        raise HTTPException(409, "Demo restart is available in a fresh demo session.")
+    try:
+        Path(destination).touch(exist_ok=True)
+    except OSError:
+        raise HTTPException(503, "The demo launcher could not be reached.") from None
+    return Response(status_code=202)
+
+
+@app.get("/board/requests/{request_id}", response_model=RequestDetail)
+def board_request(request_id: int):
+    with store.database() as db:
+        detail = board_log.detail(db, request_id)
+        if detail is None:
+            raise HTTPException(404, "Board request not found")
+        return detail
 
 
 @app.get("/missions", response_model=list[Mission])
@@ -178,6 +212,21 @@ def browser_frame(frame_id: int):
     return Response(frame[0], media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
+@app.get("/browser/live", response_model=BrowserSession | None)
+def browser_live():
+    with store.database() as db:
+        return browser_activity.latest_session(db)
+
+
+@app.get("/browser/video/{frame_id}")
+def video_frame(frame_id: int):
+    with store.database() as db:
+        row = db.execute("SELECT image FROM browser_video WHERE id=?", (frame_id,)).fetchone()
+    if not row:
+        raise HTTPException(404, "Browser recording expired.")
+    return Response(row[0], media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
 @app.get("/transactions", response_model=list[Transaction])
 def transactions():
     with store.database() as db:
@@ -220,7 +269,17 @@ def request_price_adjustment(approval: MailApproval):
 @app.get("/messages")
 def messages():
     with store.database() as db:
-        return [dict(r) for r in db.execute("SELECT * FROM messages ORDER BY id")]
+        return [dict(r) for r in db.execute(
+            "SELECT * FROM messages WHERE id > ? ORDER BY id", (store.local_chat_cutoff(db),)
+        )]
+
+
+@app.delete("/messages", status_code=204, dependencies=[Depends(mutation)])
+def clear_messages():
+    if os.getenv("RECOUP_PHOTON_ENABLED") == "1":
+        raise HTTPException(409, "Clear Chat is available in the local chat fallback.")
+    with store.database(write=True) as db:
+        store.clear_local_chat(db)
 
 
 @app.post("/messages", dependencies=[Depends(mutation)])

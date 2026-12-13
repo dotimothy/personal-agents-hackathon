@@ -16,6 +16,7 @@ ACCOUNT = "demo_fitness_membership"
 
 # Progress counts completed milestones: discovery, research, consent, submission, verification.
 STATES = {
+    "waiting": (0, "Waiting For A Savings Request", "idle"),
     "discovered": (20, "Check Membership Terms", "idle"),
     "researching": (20, "Reading Membership Terms", "investigating"),
     "awaiting_approval": (40, "Review Cancellation Terms", "presenting_approval"),
@@ -100,26 +101,60 @@ def initialize():
     finally:
         conn.close()
     with database(write=True) as db:
-        from backend import auto_mode
+        from backend import auto_mode, board_log, free_trials
+        free_trials.initialize(db)
         auto_mode.initialize(db)
+        board_log.initialize(db)
         rewards.initialize(db, USER)
         local_mail.initialize(db, USER)
+        from backend import concert
+        concert.initialize(db)
         import_demo_transactions(db, USER)
-        charges = gym_recurrence(db, USER)
-        if not charges:
-            raise ValueError("Demo ledger does not contain the expected recurring membership.")
+        waiting = os.getenv("RECOUP_DEMO_WAIT") == "1" or demo_auto_approve(db)
         stamp = now()
         created = db.execute(
             "INSERT OR IGNORE INTO mission(id,status,revision,created_at,updated_at) VALUES(?,?,?,?,?)",
-            (MISSION, "discovered", 1, stamp, stamp),
+            (MISSION, "waiting" if waiting else "discovered", 1, stamp, stamp),
         ).rowcount
         if created:
-            for charge in charges:
-                evidence(db, "Synthetic Checking Ledger",
-                         f"Demo Fitness charge of ${charge['amount_cents']/100:.2f} on {charge['posted_on']}.",
-                         charge["source_id"])
-            event(db, "opportunity.discovered", {"source_ids": [c["source_id"] for c in charges]})
-            message(db, "assistant", "I found a $50 monthly Demo Fitness membership in your demo account. I’ll check the cancellation terms.")
+            set_demo_auto_approve(db, demo_auto_approve(db))
+        if created and not waiting:
+            record_gym_discovery(db)
+
+
+def demo_auto_approve(db):
+    setting = db.execute("""SELECT json_extract(payload,'$.enabled') FROM events
+                            WHERE user_id=? AND type='demo.auto_approval'
+                            ORDER BY event_id DESC LIMIT 1""", (USER,)).fetchone()
+    if setting is not None:
+        return bool(setting[0])
+    return os.getenv("RECOUP_DEMO_AUTO_APPROVE", "1") == "1"
+
+
+def set_demo_auto_approve(db, enabled):
+    """Record the policy so the dashboard, worker and gateway share the same setting."""
+    prior = db.execute("""SELECT json_extract(payload,'$.enabled') FROM events WHERE
+        user_id=? AND type='demo.auto_approval' ORDER BY event_id DESC LIMIT 1""", (USER,)).fetchone()
+    if prior is None or bool(prior[0]) != enabled:
+        event(db, "demo.auto_approval", {"enabled": enabled})
+
+
+def record_gym_discovery(db):
+    charges = gym_recurrence(db, USER)
+    if not charges:
+        raise ValueError("Demo ledger does not contain the expected recurring membership.")
+    for charge in charges:
+        evidence(db, "Synthetic Checking Ledger",
+                 f"Demo Fitness charge of ${charge['amount_cents']/100:.2f} on {charge['posted_on']}.",
+                 charge["source_id"])
+    event(db, "opportunity.discovered", {"source_ids": [charge["source_id"] for charge in charges]})
+    message(db, "assistant", "I found a $50 monthly Demo Fitness membership in your demo account. I’ll check the cancellation terms.")
+
+
+def begin_demo_discovery(db):
+    if current(db)["status"] == "waiting":
+        transition(db, "discovered", "mission.started")
+        record_gym_discovery(db)
 
 
 def current(db):
@@ -154,6 +189,13 @@ def local_chat_cutoff(db):
     return row[0] if row else 0
 
 
+def clear_local_chat(db):
+    # Preserve message IDs referenced by workflow events and Photon delivery records.
+    through_id = db.execute("SELECT COALESCE(MAX(id), 0) FROM messages").fetchone()[0]
+    if through_id > local_chat_cutoff(db):
+        event(db, "message.history_cleared", {"through_id": through_id})
+
+
 def evidence(db, source, observed, reference=None):
     return db.execute(
         "INSERT INTO evidence(mission_id,source,timestamp,observed_state,confirmation_reference) VALUES(?,?,?,?,?)",
@@ -185,11 +227,11 @@ def dashboard(db):
     from backend import card_quotes
     item = mission(db)
     event_row = card_quotes.latest_event(db, USER)
-    missions = [item]
+    missions = [] if item["status"] == "waiting" else [item]
     potential = 0
     if event_row:
         missions.append(card_quotes.mission(event_row, USER))
         potential = json.loads(event_row["payload"])["potential_rewards_cents"]
     return dict(verified_recovery_cents=0, estimated_annual_savings_cents=total,
-                pending_opportunities=int(item["status"] not in {"completed","rejected"}), missions=missions,
+                pending_opportunities=int(item["status"] not in {"waiting", "completed", "rejected"}), missions=missions,
                 potential_rewards_cents=potential, **rewards.totals(db, USER))

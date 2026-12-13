@@ -4,7 +4,7 @@ import os
 import time
 from datetime import UTC, datetime, timedelta
 
-from backend import browser_activity, deal_scan, discovery, engine, gym_browser, moving, savings_activity, store
+from backend import board_log, browser_activity, deal_scan, discovery, engine, gym_browser, moving, savings_activity, store
 from backend.integrations import photon_gateway, scan_tracing, smol_scan
 
 SCAN_INTERVAL = timedelta(minutes=5)
@@ -253,16 +253,29 @@ def finish_scan(revision, next_due):
         trace_id = scan_tracing.current_id()
         if trace_id:
             savings_activity.step(db, run_id, "TraceRoot", "running", f"Recording scan trace {trace_id}.")
-    subscriptions, executor = smol_scan.analyze(rows, deal_scan.DEMO_DATE)
+    with scan_tracing.measure("savings.scan_ledger") as analysis:
+        subscriptions, executor = smol_scan.analyze(rows, deal_scan.DEMO_DATE)
     if run_id is not None:
         with store.database(write=True) as db:
             active = db.execute("SELECT 1 FROM requested_scans WHERE run_id=? AND leased_until=?",
                                 (run_id, next_due)).fetchone()
             if not active:
                 return False
-            savings_activity.analysis(db, run_id, subscriptions, executor)
-            savings_activity.step(db, run_id, "Notte", "running", "Checking the merchant catalog for an equivalent plan.")
-    offer, notte = gym_browser.read_catalog_offer()
+            board_log.scanned(db, "savings", run_id, rows, subscriptions, executor, analysis.ms, analysis.traced)
+            savings_activity.analysis(db, run_id, subscriptions, executor, entries_checked=len(rows))
+            board_log.whatsapp_update(db, "savings", run_id, "ledger-reviewed",
+                f"I checked {len(rows)} transactions and found {len(subscriptions)} recurring payments. "
+                "I’m checking the merchant’s internet offer now.")
+            internet_charges = [
+                discovery.billed_transaction(db, store.USER, sub["account_id"], sub["merchant"],
+                                             sub["monthly_cents"], as_of=deal_scan.DEMO_DATE.isoformat())
+                for sub in subscriptions if sub["merchant"] == deal_scan.INTERNET
+            ]
+            savings_activity.step(db, run_id, "Notte", "running",
+                                  "Checking the merchant catalog for an equivalent plan.",
+                                  transaction_ids=[source for source in internet_charges if source])
+    with scan_tracing.measure("savings.read_offer") as lookup:
+        offer, notte = gym_browser.read_catalog_offer()
     with store.database(write=True) as db:
         settings = _settings(db)
         manual = revision is None
@@ -277,7 +290,12 @@ def finish_scan(revision, next_due):
         deals = result["deals"]
         db.execute("UPDATE auto_settings SET last_scan_at=? WHERE user_id=?", (store.now(), store.USER))
         if manual:
+            board_log.operation(db, "savings", run_id, "Notte", "Read Internet Offer",
+                                "Read the public merchant offer." if notte == "Read public offer with Notte" else notte,
+                                "Notte" if notte == "Read public offer with Notte" else "Local Catalog",
+                                lookup.ms, traced=lookup.traced)
             savings_activity.finish(db, run_id, deals, notte, trace_id)
+            savings_activity.notify_scan_complete(db, run_id)
             summary = ("No comparable lower-priced plan was found." if not deals else
                        f"{deals[0]['merchant']}: potential annual savings of "
                        f"${deals[0]['estimated_annual_savings_cents']/100:.2f}.")
