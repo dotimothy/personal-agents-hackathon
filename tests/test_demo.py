@@ -240,6 +240,7 @@ def test_linked_cancellation_skips_manual_review_by_default(tmp_path, monkeypatc
 
 
 def test_signed_whatsapp_request_through_verified_merchant_and_reply(portal, tmp_path, monkeypatch):
+    import threading
     import sqlite3
     import time
     from backend import api
@@ -250,6 +251,14 @@ def test_signed_whatsapp_request_through_verified_merchant_and_reply(portal, tmp
     monkeypatch.setenv("RECOUP_PROVIDERS", "0")
     monkeypatch.setattr(gateway.photon_config, "load_config", lambda: CONFIG)
     outbound = []
+    reading, release = threading.Event(), threading.Event()
+
+    def route(content, channel):
+        reading.set()
+        assert release.wait(6)
+        return SimpleNamespace(intent="moving", _request_model="test-model", _request_ms=7)
+
+    monkeypatch.setattr(conversation, "route_message", route)
 
     def capture(config, content, key):
         outbound.append(content)
@@ -268,6 +277,16 @@ def test_signed_whatsapp_request_through_verified_merchant_and_reply(portal, tmp
         for _ in range(2):
             assert ingress.post("/webhooks/photon", content=raw, headers=headers).status_code == 200
 
+        try:
+            assert reading.wait(5)
+            feed = dashboard.get("/dashboard").json()["board_requests"]
+            assert len(feed) == 1
+            entry = feed[0]
+            assert (entry["platform"], entry["state"], entry["content"]) == ("whatsapp", "routing", "Cancel my old home services")
+            log_url = f"/board/requests/{entry['id']}"
+            assert dashboard.get(log_url).json()["move"] is None
+        finally:
+            release.set()
         deadline = time.monotonic() + 25
         while time.monotonic() < deadline:
             snapshot = dashboard.get("/dashboard").json()
@@ -284,6 +303,37 @@ def test_signed_whatsapp_request_through_verified_merchant_and_reply(portal, tmp
         assert [step["status"] for step in plan["timeline"]] == ["scanning", "queued", "executing", "old_cancelled"]
         assert [frame["stage"] for frame in snapshot["cancellation_frames"]] == ["Cancellation Review", "Cancellation Receipt"]
         assert any("confirmed" in text and "end orders" in text for text in outbound)
+        audit = dashboard.get(log_url).json()
+        assert audit["delivery"] == "accepted" and audit["move"]["status"] == "old_cancelled"
+        ops = {op["title"]:op for op in audit["operations"]}
+        assert "POST /v1/responses" in ops["Route Message"]["detail"] and "moving" in ops["Route Message"]["detail"]
+        assert len(ops["Scan Transactions"]["ledger"]) == plan["checked"] == 28
+        assert set(ops["Scan Transactions"]["ledger"][0]) == {"merchant","posted_on","amount_cents","currency","result"}
+        assert "HTTP 200" in ops["Submit Merchant Order"]["detail"]
+        assert ops["Verify Merchant Record"]["provider"] == "Independent Chromium"
+        assert ops["Merchant Session"]["duration_ms"] > 0 and not ops["Merchant Session"]["traced"]
         with sqlite3.connect(merchant_db) as db:
             assert db.execute("SELECT service,action FROM move_changes ORDER BY service").fetchall() == [
                 ("electricity", "end"), ("internet", "end")]
+
+
+def test_worker_measurements_create_metadata_only_spans(monkeypatch):
+    from opentelemetry import trace
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+    from backend.integrations import scan_tracing
+
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    monkeypatch.setattr(trace, "get_tracer", provider.get_tracer)
+    monkeypatch.setattr(scan_tracing, "_sdk", object())
+    try:
+        with scan_tracing.measure("move.verify_order") as measurement:
+            pass
+        span, = exporter.get_finished_spans()
+        assert measurement.traced and measurement.ms >= 0
+        assert span.name == "recoup.move.verify_order" and not span.attributes
+    finally:
+        provider.shutdown()

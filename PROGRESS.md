@@ -94,3 +94,9 @@ The dashboard opens with a short animation of the explorer collecting coins. Ent
 Every demo entry point defaults to automatic approval. A request in linked WhatsApp or dashboard chat authorizes the supported synthetic workflow. Opening the dashboard or asking for transactions leaves it idle. Old home service cancellations must be verified before new enrollment can start. A destination is required for enrollment. Set `RECOUP_DEMO_AUTO_APPROVE=0` when launching `./demo.sh` to demonstrate manual approvals.
 
 The explorer visits a category landmark, lifts its miniature, and carries it through the merchant check. A verified cancellation moves the miniature into the sash. A paused check keeps it in hand. The run inspector shows both states when motion is reduced.
+
+### Live Messages And Provider Logs
+
+The Saving Board shows each authenticated incoming message at receipt, then tracks routing and the agent reply. Message History opens the run associated with a request. Follow Latest resumes live updates. WhatsApp delivery status shows when Photon accepts the outgoing reply.
+
+Select a sponsor on the map to see the request and routing decision, the dated transactions actually scanned, the merchant form action and response, or the independent verification result. TraceRoot diagnostics show measured step times, retries and the slowest measured operation, with a previous comparable duration when available. Detailed provider evidence is captured for new runs. Replayed messages from earlier databases retain the original channel and available workflow history.

@@ -5,6 +5,7 @@ from contextlib import ExitStack, contextmanager
 from typing import TypedDict
 from urllib.parse import urlsplit
 
+from backend import browser_activity
 from playwright.sync_api import Page, sync_playwright
 
 
@@ -109,8 +110,10 @@ def cancel_membership(*, expected_terms: dict | None = None, on_page=None) -> Me
         material = ("fee_cents", "monthly_price_cents", "effective_date")
         if review["fee_cents"] != 0 or any(review[key] != approved.get(key) for key in material):
             raise TermsChanged("The final cancellation terms differ from the approval")
+        browser_activity.action(provider, "Check Cancellation Terms", "Reviewed the price, effective date and zero fee at /gym/review")
         with page.expect_response(lambda response: response.url.endswith("/gym/cancel")) as submission:
             page.locator('form[action="/gym/cancel"] button[type="submit"]').click()
+        browser_activity.action(provider, "Submit Cancellation", f"Clicked the cancellation button · POST /gym/cancel · HTTP {submission.value.status}")
         if submission.value.status == 409:
             raise TermsChanged("The merchant terms changed during submission")
         if not submission.value.ok:
@@ -167,8 +170,11 @@ def schedule_move(order, on_page):
         for key in ("order", "address", "date", "services", "action"):
             if page.locator(f'form input[name="{key}"]').input_value() != order[key]:
                 raise TermsChanged("Move terms changed")
+        browser_activity.action(provider, "Check Order Terms", "Matched the service, address, action and effective date at /move/review")
         with page.expect_response(lambda r: r.url.endswith("/move/submit")) as response:
             page.get_by_role("button", name="Cancel Old Services" if order["action"] == "end" else "Enroll New Services").click()
+        button = "Cancel Old Services" if order["action"] == "end" else "Enroll New Services"
+        browser_activity.action(provider, "Submit Merchant Order", f"Clicked ‘{button}’ · POST /move/submit · HTTP {response.value.status}")
         if response.value.ok:
             on_page(provider, stage + " Receipt", page)
 

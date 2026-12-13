@@ -158,7 +158,48 @@ class MovePlan(BaseModel):
     services: list[MoveService]
 
 
+class BoardRequest(BaseModel):
+    id: int
+    platform: str
+    content: str
+    received_at: str
+    state: Literal["received","routing","processed"]
+    workflow: Literal["savings","move","gym"] | None
+
+
+class ScannedEntry(BaseModel):
+    merchant: str
+    posted_on: str
+    currency: str
+    amount_cents: int
+    result: str
+
+
+class ProviderOperation(BaseModel):
+    sponsor: str
+    provider: str
+    title: str
+    detail: str
+    stamp: str
+    duration_ms: int | None
+    previous_ms: int | None
+    traced: bool
+    ledger: list[ScannedEntry] | None
+
+
+class RequestDetail(BaseModel):
+    includes_gym: bool
+    gym_annual_cents: int | None
+    delivery: str | None
+    id: int
+    reply: str | None
+    operations: list[ProviderOperation]
+    savings: SavingsRun | None
+    move: MovePlan | None
+
+
 class Dashboard(BaseModel):
+    board_requests: list[BoardRequest] = Field(default_factory=list)
     move_plan: MovePlan | None = None
     cancellation_frames: list[BrowserFrame] = Field(default_factory=list)
     demo_auto_approve: bool = True

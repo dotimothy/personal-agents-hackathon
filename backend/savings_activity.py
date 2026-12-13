@@ -64,9 +64,9 @@ def finish(db, run_id, deals, notte, trace_id):
                (store.now(), sum(d["estimated_annual_savings_cents"] for d in deals), run_id))
 
 
-def latest(db):
-    run = db.execute("SELECT * FROM savings_runs WHERE user_id=? ORDER BY id DESC LIMIT 1",
-                     (store.USER,)).fetchone()
+def latest(db, run_id=None):
+    run = db.execute("SELECT * FROM savings_runs WHERE user_id=? AND (? IS NULL OR id=?) ORDER BY id DESC LIMIT 1",
+                     (store.USER, run_id, run_id)).fetchone()
     if not run:
         return None
     rows = db.execute("SELECT sponsor,status,detail,updated_at FROM savings_steps WHERE run_id=?", (run["id"],))

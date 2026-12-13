@@ -2,7 +2,7 @@ import type { NextRequest } from "next/server";
 
 export const dynamic = "force-dynamic";
 const readPaths =
-  /^(?:dashboard|auto-mode|mail|messages|events|transactions|browser\/frames\/[0-9]+|cards(?:\/products)?|rewards\/history|missions\/[A-Za-z0-9_-]+\/evidence)$/;
+  /^(?:dashboard|board\/requests\/[0-9]+|auto-mode|mail|messages|events|transactions|browser\/frames\/[0-9]+|cards(?:\/products)?|rewards\/history|missions\/[A-Za-z0-9_-]+\/evidence)$/;
 const writePaths =
   /^(?:messages|mail\/refund-request|cards|rewards\/recommend|agent\/scan|missions\/[A-Za-z0-9_-]+\/(?:approve|reject))$/;
 type Context = { params: Promise<{ path: string[] }> };

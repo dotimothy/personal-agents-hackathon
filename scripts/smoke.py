@@ -114,6 +114,33 @@ def exercise_live_trail(page, db_path):
         expect(board.get_by_role("button", name="Utility Center", exact=True)).to_have_attribute("aria-current", "location")
 
 
+def exercise_board_inbox(page, db_path):
+    from types import SimpleNamespace
+    from backend import store
+    from backend.integrations import photon_gateway
+
+    config = SimpleNamespace(project_id="fixture", peer_id="peer", agent_id="agent", space_id="space")
+    with patch.dict(os.environ, {"RECOUP_DB_PATH": db_path, "RECOUP_PROVIDERS":"0", "RECOUP_OPENAI_ENABLED":"0"}):
+        for index, content in enumerate(("Save me money", "What are my transactions?")):
+            photon_gateway.receive(config, dict(message_id=f"local-{index}", event_id=f"event-{index}",
+                                               platform="whatsapp", content=content))
+            feed = page.get_by_role("region", name="Incoming Messages")
+            expect(feed).to_contain_text(content)
+            expect(feed).to_contain_text("Received · Waiting For Agent")
+            photon_gateway.deliver_one(config, send=lambda *args: "local-reply")
+            expect(feed).to_contain_text("Accepted By Photon")
+        feed.get_by_role("button", name="Message History").click()
+        feed.get_by_role("button", name=re.compile("WhatsApp.*Save me money")).click()
+        page.locator(".map-stop").filter(has_text="smol Machines").click()
+        log = page.get_by_role("region", name="Provider Activity")
+        log.locator("summary").filter(has_text="Scanned Transactions").click()
+        expect(log).to_contain_text("Demo Fitness")
+        expect(log).to_contain_text("$50.00")
+        feed.get_by_role("button", name="Follow Latest").click()
+        expect(feed).to_contain_text("What are my transactions?")
+    print("PASS  Open board received WhatsApp, tracked the reply and replayed the original transaction scan.")
+
+
 def exercise_clear_chat(page, base):
     page.get_by_role("button", name="Message Recoup", exact=True).click()
     chat = page.get_by_role("dialog")
@@ -399,6 +426,9 @@ def run(data, false_success, automatic=False):
                         navigate_view(page, view)
                         expect(page.get_by_role("heading", level=1)).to_have_text(view)
                         check_design_labels(page)
+                    if not false_success:
+                        navigate_view(page, "Saving Board")
+                        exercise_board_inbox(page, env["RECOUP_DB_PATH"])
                     assert not external, f"Dashboard requested external URLs: {external}"
             print(f"PASS  Merchant readback {observed}, mission {mission['status']}, annual savings ${annual // 100}, recovered cash $0.")
         finally:

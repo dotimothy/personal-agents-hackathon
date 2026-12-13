@@ -4,7 +4,7 @@ import json
 import time
 from datetime import UTC, datetime, timedelta
 
-from backend import browser_activity, gym_browser, store
+from backend import board_log, browser_activity, gym_browser, store
 from backend.models.contracts import GymTerms, Membership
 
 
@@ -101,7 +101,8 @@ def submit(adapter):
         store.transition(db, "executing", "browser.started")
     try:
         if adapter is gym_browser:
-            adapter.cancel_membership(expected_terms=expected, on_page=browser_activity.capture)
+            with browser_activity.order("gym", 1, "Demo Fitness"):
+                adapter.cancel_membership(expected_terms=expected, on_page=browser_activity.capture)
         else:
             adapter.cancel_membership(expected_terms=expected)
     except Exception:
@@ -112,10 +113,15 @@ def submit(adapter):
 
 
 def verify(adapter):
-    member = read(adapter)
+    from backend.integrations import scan_tracing
+    with scan_tracing.measure("gym.verify_membership") as check:
+        member = read(adapter)
     with store.database(write=True) as db:
         row = store.current(db)
         evidence_id = observe(db, member)
+        board_log.operation(db, "gym", 1, "Notte", "Verify Membership",
+                            f"Read /gym in a fresh session. Merchant status: {member.status}.",
+                            "Independent Chromium" if adapter is gym_browser else "Local Adapter", check.ms, traced=check.traced)
         if member.status != "cancelled" or not member.confirmation_reference or terms(member) != json.loads(row["terms"]):
             pause(db, "The independent membership check did not confirm the authorized cancellation. No savings were recorded.")
             return

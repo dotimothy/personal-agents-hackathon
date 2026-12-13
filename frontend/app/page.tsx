@@ -217,10 +217,21 @@ export default function Page() {
     media.addEventListener("change", preference);
     void refresh();
     const stream = new EventSource("/api/events");
-    stream.onmessage = () => void refresh();
+    let pending: ReturnType<typeof setTimeout> | undefined;
+    const update = () => {
+      if (pending !== undefined) return;
+      pending = setTimeout(() => { pending = undefined; void refresh(); }, 80);
+    };
+    stream.onmessage = update;
     stream.onopen = () => void refresh();
-    stream.onerror = () => void refresh();
+    stream.onerror = update;
+    const poll = setInterval(() => { if (!document.hidden && stream.readyState !== EventSource.OPEN) update(); }, 3000);
+    const visible = () => { if (!document.hidden) update(); };
+    document.addEventListener("visibilitychange", visible);
     return () => {
+      clearInterval(poll);
+      clearTimeout(pending);
+      document.removeEventListener("visibilitychange", visible);
       stream.close();
       media.removeEventListener("change", preference);
     };

@@ -5,8 +5,8 @@ import uuid
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from backend import browser_activity, discovery, gym_browser, store
-from backend.integrations import smol_scan
+from backend import board_log, browser_activity, discovery, gym_browser, store
+from backend.integrations import scan_tracing, smol_scan
 
 CITY = "San José, California"
 CITY_PATTERN = re.compile(r"\bsan jos[eé]\b", re.I)
@@ -26,8 +26,9 @@ def initialize(db):
 
 
 
-def latest(db):
-    row = db.execute("SELECT * FROM move_orders ORDER BY rowid DESC LIMIT 1").fetchone()
+def latest(db, plan_number=None):
+    row = db.execute("SELECT * FROM move_orders WHERE (? IS NULL OR plan_number=?) ORDER BY rowid DESC LIMIT 1",
+                     (plan_number, plan_number)).fetchone()
     if row:
         history = [dict(item) for item in db.execute("""SELECT timestamp AS updated_at,
             json_extract(payload,'$.state') AS status FROM events WHERE user_id=? AND type='move.updated'
@@ -169,8 +170,10 @@ def tick_locked():
                 browser_activity.begin(db)
             progress(db, row, active)
     if state == "scanning":
-        found, executor = smol_scan.analyze_move(rows)
+        with scan_tracing.measure("move.scan_ledger") as scan:
+            found, executor = smol_scan.analyze_move(rows)
         with store.database(write=True) as db:
+            board_log.scanned(db, "move", row["plan_number"], rows, found, executor, scan.ms, scan.traced)
             supported = any(s["kind"] in ("internet","electricity") for s in found)
             status = "review" if supported else "no_services"
             if supported and store.demo_auto_approve(db):
@@ -189,13 +192,19 @@ def tick_locked():
     order = dict(action="end" if ending else "start", order=row["id"], address="Current Demo Home" if ending else row["city"], date=row["effective"], services=",".join(services(row)))
     if state in ("queued", "enrollment_queued"):
         try:
-            gym_browser.schedule_move(order, browser_activity.capture)
+            with browser_activity.order("move", row["plan_number"], order["services"]):
+                gym_browser.schedule_move(order, browser_activity.capture)
         except Exception:
             pass  # A submission may have committed. Reconcile through a fresh browser.
-    confirmed = gym_browser.verify_move(order)
+    with scan_tracing.measure("move.verify_order") as check:
+        confirmed = gym_browser.verify_move(order)
     status = ("old_cancelled" if ending else "completed") if confirmed else "paused"
     with store.database(write=True) as db:
         db.execute("UPDATE move_orders SET status=?,expires=unixepoch()+600 WHERE id=?", (status,row["id"]))
+        board_log.operation(db, "move", row["plan_number"], "Notte", "Verify Merchant Record",
+                            f"Read /move/status for {order['services']}. " +
+                            ("Merchant confirmed the order." if confirmed else "Merchant confirmation missing; workflow paused."),
+                            "Independent Chromium", check.ms, traced=check.traced)
         progress(db, row, status)
         if status == "old_cancelled":
             notify(db,row,queue_enrollment(db, row))

@@ -186,3 +186,26 @@ dialog.demo-splash[open] {
 @media (max-width: 760px) {
   .fallback-piece { --at-x: var(--mx); --at-y: var(--my); --origin-x: var(--from-mx); --origin-y: var(--from-my); }
 }
+.board-panel .map-incoming { background: #e6eddf; color: #224731; border: 1px solid #bacab5; border-radius: 9px; padding: 8px 12px; margin: 7px 0; font-size: 13px; overflow-wrap: anywhere; }
+.incoming-head { display: flex; gap: 9px; align-items: center; flex-wrap: wrap; }
+.incoming-head time, .map-incoming small, .operation-log small { font-size: 11px; color: #49604d; }
+.incoming-head button { border: 1px solid #b7c5ad; background: #f7f8ef; border-radius: 5px; padding: 4px 8px; color: #244738; cursor: pointer; }
+.map-incoming p, .operation-log p { white-space: pre-line; margin: 4px 0; }
+.incoming-list, .operation-log ol, .scan-input { list-style: none; padding: 0; margin: 6px 0; }
+.incoming-list { overflow-y: auto; max-height: 190px; }
+.incoming-list button { width: 100%; text-align: left; background: #faf9ed; border: 0; border-bottom: 1px solid #d8decb; padding: 7px 9px; cursor: pointer; }
+.incoming-list button[aria-pressed="true"] { background: #ffeac0; }
+.incoming-list button span, .incoming-list button b { display: block; }
+.operation-log { background: #fffdf4; border: 1px solid #d4dac6; border-radius: 10px; padding: 12px; margin: 8px 0; font-size: 13px; overflow-wrap: anywhere; }
+.operation-log > h3 { margin: 0 0 8px; font-size: 16px; }
+.operation-log blockquote { margin: 6px 0; border-left: 2px solid #bdb58a; padding-left: 8px; }
+.operation-log li { padding: 6px 0; border-bottom: 1px solid #e0e3d3; }
+.operation-log small { display: block; }
+.operation-log summary { cursor: pointer; padding: 5px 0; color: #275439; font-weight: 650; }
+.scan-input li { display: grid; grid-template-columns: 1fr auto; gap: 1px 6px; }
+.scan-input small { grid-column: 1/-1; }
+.incoming-reply summary { width: fit-content; color: #264932; cursor: pointer; font-weight: 650; margin-top: 3px; }
+.incoming-reply p { max-height: 150px; overflow-y: auto; padding: 5px 0; }
+.map-stop[data-live="true"]::after { content: ""; position: absolute; right: -4px; top: -4px; width: 10px; height: 10px; background: gold; border-radius: 50%; border: 2px solid #345740; }
+.request-outcome { display: grid; gap: 4px; }
+.request-outcome b { margin: 3px 0; color: #245434; }

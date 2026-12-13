@@ -22,8 +22,8 @@ export function SavingsActivity({ run, move, selected, select }: {
     Photon: move.channel === "photon" ? "Received the move request through the linked Photon conversation." : "This move was requested from dashboard chat.",
     "smol Machines": move.checked ? `${move.executor}. Reviewed ${move.checked} transactions.` : "Waiting for the bill scan.",
     Notte: "Merchant page captures below show the browser provider and the reviewed service changes.",
-    OpenAI: "This move has no separately recorded model-routing step.",
-    TraceRoot: "The move timeline records each service change in the local event log.",
+    OpenAI: "See the routing decision in OpenAI Activity for the selected message.",
+    TraceRoot: "Run Diagnostics shows measured operations for the selected request.",
   })[selected];
   const running = Boolean(run && !run.finished_at);
   const elapsed = run?.finished_at ? Math.max(0, Date.parse(run.finished_at) - Date.parse(run.started_at)) : null;

@@ -8,9 +8,9 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from backend import auto_mode, browser_activity, card_quotes, conversation, discovery, engine, moving, rewards, savings_activity, store, vendors
+from backend import board_log, auto_mode, browser_activity, card_quotes, conversation, discovery, engine, moving, rewards, savings_activity, store, vendors
 from backend.integrations import local_mail, scan_tracing
-from backend.models.contracts import AutoPermissions, MailApproval, CardEdit, CardInput, Dashboard, MessageInput, Mission, PurchaseInput, Revision, Transaction
+from backend.models.contracts import RequestDetail, AutoPermissions, MailApproval, CardEdit, CardInput, Dashboard, MessageInput, Mission, PurchaseInput, Revision, Transaction
 
 log = logging.getLogger(__name__)
 
@@ -104,8 +104,17 @@ def dashboard():
                              AND json_extract(payload, '$.provider') IS NOT NULL
                              AND json_extract(payload, '$.message_id') > ?
                              ORDER BY event_id DESC LIMIT 1""", (store.USER, store.local_chat_cutoff(db))).fetchone()
-        return dict(store.dashboard(db), move_plan=moving.latest(db), cancellation_frames=browser_activity.frames(db),
+        return dict(store.dashboard(db), board_requests=board_log.feed(db), move_plan=moving.latest(db), cancellation_frames=browser_activity.frames(db),
                     demo_auto_approve=store.demo_auto_approve(db), demo_invitation=savings_activity.pending_invitation(db), savings_run=savings_activity.latest(db), last_chat_provider=last[0] if last else None, auto_scan=auto_mode.overview(db), photon_enabled=os.environ.get("RECOUP_PHOTON_ENABLED") == "1")
+
+
+@app.get("/board/requests/{request_id}", response_model=RequestDetail)
+def board_request(request_id: int):
+    with store.database() as db:
+        detail = board_log.detail(db, request_id)
+        if detail is None:
+            raise HTTPException(404, "Board request not found")
+        return detail
 
 
 @app.get("/missions", response_model=list[Mission])

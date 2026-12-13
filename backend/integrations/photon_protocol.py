@@ -29,7 +29,7 @@ def _matches_user(user, user_id, kind, project, platform):
             and user.get("projectId") == project and user.get("platform") == platform)
 
 
-def parse_event(raw: bytes, headers: Mapping[str, str], config, *, not_before: datetime | None = None):
+def parse_event(raw: bytes, headers: Mapping[str, str], config, *, not_before: datetime | None = None, include_platform=False):
     """Return normalized text after authentication. Caller durably deduplicates both IDs."""
     headers = {name.lower(): value for name, value in headers.items()}
     try:
@@ -93,7 +93,7 @@ def parse_event(raw: bytes, headers: Mapping[str, str], config, *, not_before: d
             raise ValueError("Missing timezone on Photon message timestamp.")
         if created < not_before:
             return None
-    return {"event_id": event_id, "message_id": message_id, "content": text}
+    return {"event_id": event_id, "message_id": message_id, "content": text, **({"platform": platform} if include_platform else {})}
 
 
 class SendError(RuntimeError):

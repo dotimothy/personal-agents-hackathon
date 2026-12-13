@@ -101,8 +101,9 @@ def initialize():
     finally:
         conn.close()
     with database(write=True) as db:
-        from backend import auto_mode
+        from backend import auto_mode, board_log
         auto_mode.initialize(db)
+        board_log.initialize(db)
         rewards.initialize(db, USER)
         local_mail.initialize(db, USER)
         import_demo_transactions(db, USER)

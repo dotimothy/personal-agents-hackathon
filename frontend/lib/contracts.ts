@@ -51,7 +51,23 @@ export interface Transaction {
   source_id: string; posted_on: string; merchant: string; amount_cents: number; currency: string;
   example_vendor: { name: string; url: string } | null;
 }
+export interface BoardRequest {
+  id: number; platform: string; content: string; received_at: string;
+  state: "received" | "routing" | "processed"; workflow: "savings" | "move" | "gym" | null;
+}
+export interface ProviderOperation {
+  sponsor: Sponsor; provider: string; title: string; detail: string; stamp: string;
+  duration_ms: number | null; previous_ms: number | null; traced: boolean;
+  ledger: { merchant: string; posted_on: string; currency: string; amount_cents: number; result: string }[] | null;
+}
+export interface RequestDetail {
+  includes_gym: boolean; gym_annual_cents: number | null;
+  delivery: string | null;
+  id: number; reply: string | null; operations: ProviderOperation[];
+  savings: SavingsRun | null; move: import("./move-state").MovePlan | null;
+}
 export interface Dashboard {
+  board_requests?: BoardRequest[];
   move_plan: import("./move-state").MovePlan | null;
   cancellation_frames: BrowserFrame[];
   demo_auto_approve?: boolean;

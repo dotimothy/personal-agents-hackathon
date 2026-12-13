@@ -3,6 +3,7 @@ import http.client
 import json
 import logging
 import os
+import time
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, PrivateAttr
@@ -30,6 +31,8 @@ class Purchase(BaseModel):
 class ChatRoute(Reply):
     intent: Literal["conversation", "savings_scan", "gym_terms", "card", "moving"]
     purchase: Purchase | None
+    _request_model: str | None = PrivateAttr(None)
+    _request_ms: int | None = PrivateAttr(None)
     _quote_evidence: str | None = PrivateAttr(None)
 
 
@@ -150,7 +153,10 @@ def route(content, channel="web"):
                 refund={k: refund[k] for k in ("merchant","status","potential_recovery_cents","verified_recovery_cents")},
                 recurring_payments=recurring, preliminary_findings=deal_scan.preview(store.USER, subscriptions=recurring),
                 latest_run=savings_activity.latest(db))
+        started = time.monotonic()
         turn = _generate(context, ChatRoute, key)
+        turn._request_model = os.getenv("RECOUP_OPENAI_MODEL") or DEFAULT_MODEL
+        turn._request_ms = round((time.monotonic() - started) * 1000)
         if turn.intent == "card":
             if turn.purchase is None or not 0 < turn.purchase.amount_cents <= card_chat.MAX_CENTS:
                 raise ValueError("Invalid card inputs")

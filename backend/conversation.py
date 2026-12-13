@@ -6,7 +6,7 @@ import os
 import re
 from datetime import date
 
-from backend import auto_mode, card_chat, card_quotes, deal_scan, discovery, engine, moving, savings_activity, store
+from backend import board_log, auto_mode, card_chat, card_quotes, deal_scan, discovery, engine, moving, savings_activity, store
 from backend.integrations import local_mail, openai_chat
 
 DECISION = re.compile(r"(Approve|Reject) Gym ([1-9][0-9]{0,17})", re.IGNORECASE)
@@ -162,9 +162,12 @@ def savings_workflow(db, binding, model_used=False):
             db.execute("""INSERT INTO requested_scans(user_id,requested_at,run_id) VALUES(?,?,?)
                           ON CONFLICT(user_id) DO UPDATE SET run_id=excluded.run_id""", (store.USER, store.now(), run_id))
         else:
+            board_log.scanned(db, "savings", run_id, rows, recurring, "Local Analysis")
             savings_activity.analysis(db, run_id, recurring, "Local analysis", entries_checked=len(rows))
             savings_activity.finish(db, run_id, result["deals"], "Local offer catalog", None)
-    store.event(db, "savings.requested", {"channel": "photon" if binding else "web"})
+    else:
+        run_id = pending["run_id"]
+    store.event(db, "savings.requested", {"run_id":run_id, "channel": "photon" if binding else "web"})
     if providers and result["deals"]:
         findings[0] += " I’m checking the current offer. The result will appear on your board."
     return "\n\n".join(findings), prompt
@@ -286,7 +289,7 @@ def route_message(content, channel="web"):
     return route
 
 
-def respond(db, content, *, channel="web", photon_identity=None, route=None):
+def respond(db, content, *, channel="web", photon_identity=None, route=None, request_id=None):
     """The caller owns the write transaction and authenticates the Photon identity."""
     if channel not in {"web", "photon"}:
         raise ValueError("Unknown message channel.")
@@ -296,6 +299,9 @@ def respond(db, content, *, channel="web", photon_identity=None, route=None):
         raise ValueError("Enter a message between 1 and 2000 characters.")
     if binding:
         initialize_prompts(db)
+    if request_id is None:
+        request_id = board_log.received(db, channel, content)
+    first_event = db.execute("SELECT MAX(event_id) FROM events").fetchone()[0]
     inbound_id = store.message(db, "user", content)
     store.event(db, "message.created", {"message_id": inbound_id, "channel": channel})
     prompt = None
@@ -327,4 +333,5 @@ def respond(db, content, *, channel="web", photon_identity=None, route=None):
             (binding, prompt["revision"], scope(prompt), reply_id))
     store.event(db, "message.created", {"message_id": reply_id, "channel": channel,
                                        "provider": "openai" if route else "local"})
+    board_log.processed(db, request_id, first_event, reply_id, route)
     return {"id": reply_id, "role": "assistant", "content": text}
