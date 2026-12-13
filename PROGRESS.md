@@ -22,8 +22,14 @@ The production frontend build and TypeScript check passed on Apple Silicon macOS
 
 Both runs opened the verification evidence and requested the savings summary in chat. The dashboard browser blocked non-loopback requests and observed none. Ubuntu and host-wide network isolation have yet to be tested.
 
+## Smart Card Selection
+
+My Cards supports a persistent wallet of fictional cash-back products, aliases and a default card. The dashboard and chat share one calculator and quote history. A recommendation emits a replayable event and records a completed recommendation mission. Earned rewards, additional earned rewards, and potential rewards are separate fields.
+
+The $1,499 electronics fixture ranks Card A at $74.95, Card B at $44.97, Card C at $29.98 and default Card D at $22.49. Switching from D to A would add an estimated $52.46. No purchase occurs. Rules for this milestone come from the local fictional catalog. The integrated suite passed 32 tests. The production build and Chromium end-to-end checks passed for both gym scenarios, card recommendations in chat, and comparison in My Cards.
+
 ## Remaining Work
 
-The next merchant workflows are the internet plan switch and the laptop price adjustment. Smart Card Selection needs its wallet, reward rules, ranking engine and UI. Sponsor adapters, credential configuration, receipt ingestion, scheduled follow-ups, verified refund settlement, full reset controls and the broader evaluation suite remain open. The current worker is a single-user gym workflow. Setup and automated checks cover that slice.
+The next merchant workflows are the internet plan switch and the laptop price adjustment. Sponsor adapters, credential configuration, receipt ingestion, scheduled follow-ups, verified refund settlement, full reset controls and the broader evaluation suite remain open. Merchant execution currently covers the gym. Card recommendations are delivered synchronously using the local wallet.
 
 See the [quick start](README.md) for local commands and [the plan](PLAN.md) for acceptance criteria.

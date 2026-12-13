@@ -92,6 +92,24 @@ def run(data, false_success):
                     page.get_by_role("textbox", name="Message", exact=True).fill("How much have you saved me?")
                     page.get_by_role("button", name="Send Message").click()
                     expect(page.get_by_role("log")).to_contain_text(f"${annual / 100:.2f} in annual savings")
+                    if not false_success:
+                        page.get_by_role("textbox", name="Message", exact=True).fill("Which card should I use for a $1,499 laptop?")
+                        page.get_by_role("button", name="Send Message").click()
+                        expect(page.get_by_role("log")).to_contain_text("$52.46")
+                        page.get_by_role("button", name="Close", exact=True).click()
+                        page.get_by_role("button", name="My Cards", exact=True).click()
+                        page.get_by_label("Purchase Amount (USD)", exact=True).fill("1499")
+                        page.get_by_role("combobox", name="Purchase Category").select_option("electronics")
+                        page.get_by_role("button", name="Compare Cards", exact=True).click()
+                        expect(page.get_by_test_id("reward-ranking")).to_contain_text("$74.95")
+                        expect(page.get_by_test_id("incremental-reward")).to_contain_text("$52.46")
+                        expect(page.get_by_role("button", name="Compare Cards", exact=True)).to_be_enabled()
+                        assert len(get(base + "/api/rewards/history")) == 2
+                        totals = get(base + "/api/dashboard")
+                        assert totals["potential_rewards_cents"] == 7495
+                        assert totals["estimated_annual_savings_cents"] == annual
+                        assert totals["verified_recovery_cents"] == totals["rewards_earned_cents"] == 0
+                        print("PASS  My Cards and chat compared the same wallet. Estimated $74.95, additional $52.46, earned $0.")
                     assert not external, f"Dashboard requested external URLs: {external}"
             print(f"PASS  Merchant readback {observed}, mission {mission['status']}, annual savings ${annual // 100}, recovered cash $0.")
         finally:

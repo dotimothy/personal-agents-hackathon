@@ -1,14 +1,14 @@
 import asyncio
 import json
 import logging
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from backend import engine, store
-from backend.models.contracts import Dashboard, MessageInput, Mission, Revision
+from backend import card_chat, card_quotes, engine, rewards, store
+from backend.models.contracts import CardEdit, CardInput, Dashboard, MessageInput, Mission, PurchaseInput, Revision
 
 log = logging.getLogger(__name__)
 
@@ -77,15 +77,28 @@ def missions():
     return dashboard()["missions"]
 
 
-@app.get("/missions/{mission_id}", response_model=Mission, dependencies=[Depends(known)])
-def mission_view():
+@app.get("/missions/{mission_id}", response_model=Mission)
+def mission_view(mission_id: str):
     with store.database() as db:
+        if mission_id == card_quotes.MISSION:
+            return card_quotes.mission(require_card_event(db), store.USER)
+        known(mission_id)
         return store.mission(db)
 
 
-@app.get("/missions/{mission_id}/evidence", dependencies=[Depends(known)])
-def evidence_view():
+def require_card_event(db):
+    row = card_quotes.latest_event(db, store.USER)
+    if row is None:
+        raise HTTPException(404, "No recommendation delivered yet.")
+    return row
+
+
+@app.get("/missions/{mission_id}/evidence")
+def evidence_view(mission_id: str):
     with store.database() as db:
+        if mission_id == card_quotes.MISSION:
+            return [card_quotes.evidence(require_card_event(db))]
+        known(mission_id)
         return [dict(r, simulation=True) for r in db.execute("SELECT * FROM evidence WHERE mission_id=? ORDER BY id", (store.MISSION,))]
 
 
@@ -154,7 +167,10 @@ def send_message(input: MessageInput):
     words = content.lower()
     with store.database(write=True) as db:
         store.message(db, "user", content)
-        if any(word in words for word in ("saved", "saving", "recovered")):
+        card_response = card_chat.reply(db, store.USER, content)
+        if card_response is not None:
+            reply = card_response
+        elif any(word in words for word in ("saved", "saving", "recovered")):
             total = store.dashboard(db)["estimated_annual_savings_cents"]
             reply = f"Verified demo cancellations project ${total/100:.2f} in annual savings. Recovered cash is $0.00."
         elif any(word in words for word in ("gym", "fitness", "membership", "rescan")):
@@ -167,7 +183,7 @@ def send_message(input: MessageInput):
             elif item["error"]:
                 reply += " " + item["error"]
         else:
-            reply = "I can check the Demo Fitness membership or summarize your demo savings. Which would you like?"
+            reply = "I can check the gym membership, summarize savings, or compare your demo cards for a planned purchase."
         reply_id = store.message(db, "assistant", reply)
         store.event(db, "message.created", {"message_id": reply_id})
         return {"id": reply_id, "role": "assistant", "content": reply}
@@ -195,3 +211,54 @@ async def events(request: Request, last_event_id: int = Header(default=0, ge=0, 
                 idle += 1
                 await asyncio.sleep(0.5)
     return StreamingResponse(stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@contextmanager
+def wallet_write():
+    try:
+        with store.database(write=True) as db:
+            yield db
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@app.get("/cards")
+def list_cards():
+    with store.database() as db:
+        return rewards.cards(db, store.USER)
+
+
+@app.get("/cards/products")
+def list_products():
+    return rewards.products()
+
+
+@app.post("/cards", dependencies=[Depends(mutation)], status_code=201)
+def new_card(input: CardInput):
+    with wallet_write() as db:
+        return rewards.add_card(db, store.USER, input.model_dump())
+
+
+@app.patch("/cards/{card_id}", dependencies=[Depends(mutation)])
+def edit_card(card_id: str, input: CardEdit):
+    with wallet_write() as db:
+        return rewards.update_card(db, store.USER, card_id, input.model_dump(exclude_unset=True))
+
+
+@app.delete("/cards/{card_id}", dependencies=[Depends(mutation)])
+def remove_card(card_id: str):
+    with wallet_write() as db:
+        rewards.delete_card(db, store.USER, card_id)
+        return {"id": card_id}
+
+
+@app.post("/rewards/recommend", dependencies=[Depends(mutation)])
+def recommend_card(input: PurchaseInput):
+    with wallet_write() as db:
+        return card_quotes.recommend(db, store.USER, input.model_dump(exclude_none=True))
+
+
+@app.get("/rewards/history")
+def quote_history():
+    with store.database() as db:
+        return rewards.history(db, store.USER)

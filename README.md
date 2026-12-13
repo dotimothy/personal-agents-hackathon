@@ -26,6 +26,6 @@ The end-to-end check starts all three services on temporary ports with fresh dat
 
 ## Implementation Scope
 
-This milestone uses synthetic data, one local demo user, web chat and a controlled gym portal. Smart Card Selection, the internet plan switch, laptop refunds, sponsor integrations and live merchant accounts are outside this first implementation. See [the implementation plan](PLAN.md) for the full specification.
+This milestone uses synthetic data, one local demo user, web chat and a controlled gym portal. The internet plan switch, laptop refunds, sponsor integrations and live merchant accounts are outside this first implementation. My Cards and chat share an offline rewards calculator. Try “Which card should I use for a $1,499 laptop?” to rank four fictional cards, compare the result with your default, and save the quote. See [the implementation plan](PLAN.md) for the full specification.
 
 For the deceptive confirmation scenario, launch against a fresh `RECOUP_DATA_DIR` with `RECOUP_GYM_FALSE_SUCCESS=1`. After approval, the portal displays confirmation, the membership readback shows active, and Recoup pauses with zero savings. Set `RECOUP_GYM_HIDDEN_FEE=1` to exercise the final fee check instead. Debug data is available locally at `GET /missions/gym_cancellation/traces` on the API port.

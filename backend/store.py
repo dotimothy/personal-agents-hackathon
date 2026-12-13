@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
+from backend import rewards
 from backend.discovery import gym_recurrence, import_demo_transactions
 
 MISSION = "gym_cancellation"
@@ -98,6 +99,7 @@ def initialize():
     finally:
         conn.close()
     with database(write=True) as db:
+        rewards.initialize(db, USER)
         import_demo_transactions(db, USER)
         charges = gym_recurrence(db, USER)
         if not charges:
@@ -167,6 +169,14 @@ def mission(db):
 
 def dashboard(db):
     total = db.execute("SELECT COALESCE(SUM(amount_cents),0) FROM financial_results WHERE kind='annual_savings'").fetchone()[0]
+    from backend import card_quotes
     item = mission(db)
+    event_row = card_quotes.latest_event(db, USER)
+    missions = [item]
+    potential = 0
+    if event_row:
+        missions.append(card_quotes.mission(event_row, USER))
+        potential = json.loads(event_row["payload"])["potential_rewards_cents"]
     return dict(verified_recovery_cents=0, estimated_annual_savings_cents=total,
-                pending_opportunities=int(item["status"] not in {"completed","rejected"}), missions=[item])
+                pending_opportunities=int(item["status"] not in {"completed","rejected"}), missions=missions,
+                potential_rewards_cents=potential, **rewards.totals(db, USER))

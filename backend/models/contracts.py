@@ -57,4 +57,29 @@ class Dashboard(BaseModel):
     verified_recovery_cents: int
     estimated_annual_savings_cents: int
     pending_opportunities: int
+    potential_rewards_cents: int
+    rewards_earned_cents: int
+    additional_rewards_earned_cents: int
     missions: list[Mission]
+
+
+class CardInput(BaseModel):
+    model_config = {"extra": "forbid", "str_strip_whitespace": True}
+    product_id: str = Field(min_length=1, max_length=80)
+    alias: str = Field(min_length=1, max_length=48)
+    is_default: bool = False
+
+
+class CardEdit(BaseModel):
+    model_config = {"extra": "forbid", "str_strip_whitespace": True}
+    alias: str | None = Field(default=None, min_length=1, max_length=48)
+    is_default: bool | None = None
+
+
+class PurchaseInput(BaseModel):
+    model_config = {"extra": "forbid", "str_strip_whitespace": True}
+    amount_cents: int = Field(strict=True, gt=0, le=999_999_999_99)
+    currency: Literal["USD"]
+    category: str | None = Field(default=None, min_length=1, max_length=80)
+    merchant: str | None = Field(default=None, min_length=1, max_length=100)
+    default_card_id: str | None = Field(default=None, min_length=1, max_length=80)
