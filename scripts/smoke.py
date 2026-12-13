@@ -44,7 +44,8 @@ def run(data, false_success):
             wait_ready(process, base, data / "run.log")
             with sync_playwright() as playwright:
                 with playwright.chromium.launch() as browser:
-                    page = browser.new_page(reduced_motion="reduce")
+                    viewport = {"width": 390, "height": 844} if false_success else {"width": 1366, "height": 900}
+                    page = browser.new_page(reduced_motion="reduce", viewport=viewport)
                     external = []
 
                     def local_only(route):
@@ -60,7 +61,13 @@ def run(data, false_success):
                     expect(approve).to_be_enabled(timeout=30000)
                     before = get(base + "/api/dashboard")
                     assert before["estimated_annual_savings_cents"] == before["verified_recovery_cents"] == 0
-                    approve.click()
+                    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                    if false_success:
+                        page.get_by_role("button", name="Message Recoup", exact=True).click()
+                        page.get_by_role("dialog").get_by_role("button", name="Approve Cancellation").click()
+                        page.get_by_role("button", name="Close", exact=True).click()
+                    else:
+                        approve.click()
                     end = time.monotonic() + 35
                     while True:
                         dashboard = get(base + "/api/dashboard")
@@ -71,7 +78,7 @@ def run(data, false_success):
                         assert time.monotonic() < end, mission
                         time.sleep(0.25)
                     annual = 0 if false_success else 60000
-                    expect(page.get_by_test_id("annual-savings")).to_contain_text(str(annual // 100), timeout=10000)
+                    expect(page.get_by_test_id("annual-savings")).to_have_text(f"${annual / 100:,.2f}", timeout=10000)
                     assert dashboard["estimated_annual_savings_cents"] == annual
                     assert dashboard["verified_recovery_cents"] == 0
                     evidence = get(base + f"/api/missions/{mission['id']}/evidence")

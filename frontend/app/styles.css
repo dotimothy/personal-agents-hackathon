@@ -713,10 +713,11 @@ dialog::backdrop {
 }
 @media (max-width: 850px) {
   .shell {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .rail {
     position: static;
+    min-width: 0;
     height: auto;
     flex-direction: row;
     align-items: center;

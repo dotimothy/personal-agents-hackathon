@@ -24,7 +24,7 @@ export interface Dashboard {
   missions: Mission[];
 }
 export interface Message {
-  id: string;
+  id: number;
   role: string;
   content: string;
 }
