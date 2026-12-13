@@ -4,7 +4,7 @@ The first milestone covers one local gym cancellation on macOS with Python 3.12,
 
 | Area | Implemented |
 | --- | --- |
-| Discovery | Import a synthetic checking ledger, identify three equal monthly gym charges, attach transaction evidence. |
+| Discovery | Show 90 days of synthetic checking activity across 11 merchants, including internet, streaming, cloud storage, electricity and a laptop purchase. Three monthly gym charges supply the cancellation mission’s transaction evidence. |
 | Authorization | Read the membership, present the effective date and fee, bind the decision to the current mission revision and terms. |
 | Execution | Persist the submission intent, operate the gym portal through Chromium, and independently reopen the membership. |
 | Verification | Require matching terms, cancelled status and a confirmation reference. Record estimated annual savings once. Pause when readback disagrees. |

@@ -160,6 +160,10 @@ def run(data, false_success, automatic=False):
                     assert get(base + "/api/dashboard")["verified_recovery_cents"] == 0
                     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
                     print("PASS  Local inbox retained receipt, approved request and merchant reply. Recovered cash $0.")
+                    page.get_by_role("button", name="Transactions", exact=True).click()
+                    table = page.get_by_role("table")
+                    expect(table.get_by_role("row").filter(has_text="Demo Internet")).to_have_count(3)
+                    expect(table.get_by_role("row").filter(has_text="Demo Electronics")).to_contain_text("$1,499.00")
                     assert not external, f"Dashboard requested external URLs: {external}"
             print(f"PASS  Merchant readback {observed}, mission {mission['status']}, annual savings ${annual // 100}, recovered cash $0.")
         finally:

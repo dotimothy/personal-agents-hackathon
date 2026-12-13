@@ -1,8 +1,29 @@
 source_id,account_id,merchant,posted_on,amount_cents,currency
+demo_market_sep,demo_checking,Neighborhood Market,2026-09-15,6241,USD
+demo_cafe_sep,demo_checking,Maple Street Cafe,2026-09-18,675,USD
+demo_stream_sep,demo_checking,Harbor Streaming,2026-09-20,1599,USD
+demo_power_sep,demo_checking,River City Electric,2026-09-25,7426,USD
 demo_gym_oct,demo_checking,Demo Fitness,2026-10-01,5000,USD
 demo_market_oct,demo_checking,Neighborhood Market,2026-10-03,4689,USD
+demo_cloud_oct,demo_checking,Cedar Cloud Storage,2026-10-05,299,USD
+demo_diner_oct,demo_checking,Oak Street Diner,2026-10-09,2460,USD
+demo_internet_oct,demo_checking,Demo Internet,2026-10-13,8999,USD
 demo_transit_oct,demo_checking,City Transit,2026-10-19,1200,USD
+demo_stream_oct,demo_checking,Harbor Streaming,2026-10-20,1599,USD
+demo_power_oct,demo_checking,River City Electric,2026-10-25,6918,USD
 demo_gym_nov,demo_checking,Demo Fitness,2026-11-01,5000,USD
+demo_cloud_nov,demo_checking,Cedar Cloud Storage,2026-11-05,299,USD
+demo_transit_nov,demo_checking,City Transit,2026-11-09,1200,USD
 demo_market_nov,demo_checking,Neighborhood Market,2026-11-12,5347,USD
+demo_internet_nov,demo_checking,Demo Internet,2026-11-13,8999,USD
+demo_stream_nov,demo_checking,Harbor Streaming,2026-11-20,1599,USD
+demo_power_nov,demo_checking,River City Electric,2026-11-25,7943,USD
 demo_gym_dec,demo_checking,Demo Fitness,2026-12-01,5000,USD
+demo_cloud_dec,demo_checking,Cedar Cloud Storage,2026-12-05,299,USD
+demo_laptop_dec,demo_checking,Demo Electronics,2026-12-06,149900,USD
 demo_bookshop_dec,demo_checking,Corner Books,2026-12-08,2795,USD
+demo_transit_dec,demo_checking,City Transit,2026-12-09,1200,USD
+demo_diner_dec,demo_checking,Oak Street Diner,2026-12-10,3185,USD
+demo_market_dec,demo_checking,Neighborhood Market,2026-12-11,6812,USD
+demo_cafe_dec,demo_checking,Maple Street Cafe,2026-12-12,840,USD
+demo_internet_dec,demo_checking,Demo Internet,2026-12-13,8999,USD
