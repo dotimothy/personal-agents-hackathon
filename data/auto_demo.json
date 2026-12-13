@@ -1,0 +1,54 @@
+{
+  "user_id": "demo_user",
+  "attendance": {
+    "source_id": "fitness-entry-register-20261213",
+    "merchant": "Demo Fitness",
+    "account_id": "demo_fitness_membership",
+    "complete": true,
+    "coverage_start": "2026-09-01",
+    "coverage_end": "2026-12-13",
+    "exported_on": "2026-12-13",
+    "missing_days": [],
+    "visits": ["2026-09-04", "2026-09-15", "2026-09-28"]
+  },
+  "internet": {
+    "merchant": "Demo Internet",
+    "account_id": "demo_home_internet",
+    "address_id": "demo_home",
+    "published_on": "2026-12-13",
+    "current": {
+      "source_id": "internet-statement-20261213",
+      "service": "Residential Fiber",
+      "address_id": "demo_home",
+      "download_mbps": 500,
+      "upload_mbps": 500,
+      "data_allowance": "unlimited",
+      "contract_months": 0,
+      "currency": "USD",
+      "effective_on": "2026-09-01",
+      "price_guaranteed_through": "2027-12-31",
+      "base_monthly_cents": 8499,
+      "monthly_fees_cents": 200,
+      "monthly_taxes_cents": 300,
+      "exit_fee_cents": 0
+    },
+    "offer": {
+      "source_id": "internet-retention-offer-20261213",
+      "service": "Residential Fiber",
+      "address_id": "demo_home",
+      "download_mbps": 500,
+      "upload_mbps": 500,
+      "data_allowance": "unlimited",
+      "contract_months": 0,
+      "currency": "USD",
+      "effective_on": "2026-12-13",
+      "price_guaranteed_through": "2027-12-31",
+      "eligible_for_existing_account": true,
+      "base_monthly_cents": 6499,
+      "monthly_fees_cents": 200,
+      "monthly_taxes_cents": 300,
+      "setup_fee_cents": 0,
+      "exit_fee_cents": 0
+    }
+  }
+}
