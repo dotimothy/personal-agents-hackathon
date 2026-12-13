@@ -1,0 +1,80 @@
+/* Shared paper, ink and card treatments from the Saving Board workspace design. */
+.shell .board-panel > .section-heading .map-brand b {
+  font-family: Georgia, serif;
+  letter-spacing: -.055em;
+}
+.shell .board-panel[data-expanded="true"] > .section-heading {
+  background: #fbfaf2;
+  border-left: 4px solid #476449;
+  border-radius: 4px;
+}
+.shell .board-panel[data-expanded="true"] .board-flow {
+  background: #fbfaf2;
+  border-color: #aebba7;
+}
+.shell .board-panel .map-inspector {
+  background: #fbfaf2;
+  border-top: 4px solid #476449;
+}
+.shell .board-panel .map-incoming {
+  background: #fffcf1;
+  border-left: 3px solid #bc995c;
+  border-radius: 3px;
+}
+.shell .ledger th { color: #edf3de; background: #315342; }
+.shell .ledger td:last-child { font-variant-numeric: tabular-nums; text-align: right; }
+.shell .ledger td { border-bottom: 1px solid #d4cfbd; }
+.shell .mail-thread { border-top: 4px solid #355644; }
+.shell .mail-thread article { border-left: 2px solid #81927e; padding-left: 16px; }
+
+.shell .wallet-hero { border-radius: 4px; background: #234937; }
+.shell .wallet-hero h2 { font-family: Georgia, serif; letter-spacing: -.035em; }
+.shell .wallet-hand .wallet-list { display: grid; gap: 10px; }
+.shell .wallet-hand .wallet-list > li {
+  background: #fffdf5;
+  border: 1px solid #aebba7;
+  border-left: 6px solid #769679;
+  padding: 15px;
+  border-radius: 4px;
+}
+.shell .wallet-hand .wallet-list > li:nth-child(3n + 2) { border-left-color: #c99747; }
+.shell .wallet-hand .wallet-list > li:nth-child(3n) { border-left-color: #7e99ae; }
+.shell .wallet-hand .card-row { flex-wrap: wrap; }
+.shell .wallet-hand .card-art {
+  border: 1px solid #b7a569;
+  border-radius: 5px;
+  background: #efe5c1;
+  color: #344f3b;
+}
+
+@media (min-width: 1000px) {
+  .shell .inbox-layout { grid-template-columns: minmax(0, 1.4fr) minmax(260px, .85fr); }
+  .shell .wallet-columns { grid-template-columns: minmax(260px, .9fr) minmax(0, 1.25fr); }
+}
+
+/* Adapt Scarlet's chapter masthead to the existing keyboard and mobile navigation. */
+.shell:not(.board-home) main > header {
+  background: #171c19;
+  border-color: #171c19;
+  color: #fafbf4;
+}
+.shell:not(.board-home) main > header :is(.crumb, .crumb b) { color: #fafbf4; }
+.shell:not(.board-home) main > header .mode { color: #18372f; }
+.shell:not(.board-home) .content > .title-line {
+  padding-block: 12px 20px;
+  border-bottom: 1px solid #92998e;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.shell:not(.board-home) .title-line h1 {
+  font-size: clamp(38px, 5.8vw, 84px);
+  font-weight: 500;
+  line-height: .98;
+  letter-spacing: -.06em;
+}
+.shell:not(.board-home) .title-line .chat-launch {
+  border-radius: 999px;
+  background: #edf1e5;
+  color: #171c19;
+  border: 1px solid #abb6a4;
+}

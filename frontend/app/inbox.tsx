@@ -98,6 +98,42 @@ export function Inbox() {
       )}
       {refund && mailbox ? (
         <div className="inbox-layout">
+          <section className="panel mail-thread">
+            <div className="section-heading">
+              <h2>Mailbox Messages</h2>
+              <Mail size={20} />
+            </div>
+            {mailbox.messages.length ? (
+              <ol aria-label="Mailbox Messages">
+                {mailbox.messages.map((message) => (
+                  <li key={message.id}>
+                    <article>
+                      <div className="mail-meta">
+                        <span>{label(message.direction)}</span>
+                        <time dateTime={message.created_at}>
+                          {new Date(message.created_at).toLocaleString()}
+                        </time>
+                      </div>
+                      <h3>{message.subject}</h3>
+                      <dl className="address">
+                        <div>
+                          <dt>From</dt>
+                          <dd>{message.sender}</dd>
+                        </div>
+                        <div>
+                          <dt>To</dt>
+                          <dd>{message.recipient}</dd>
+                        </div>
+                      </dl>
+                      <p>{message.body}</p>
+                    </article>
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <p>Your local inbox is empty.</p>
+            )}
+          </section>
           <section className="panel mail-request">
             <div className="section-heading">
               <h2>Price Adjustment</h2>
@@ -171,42 +207,6 @@ export function Inbox() {
                 The simulated merchant promised the adjustment. Settlement is
                 pending.
               </p>
-            )}
-          </section>
-          <section className="panel mail-thread">
-            <div className="section-heading">
-              <h2>Mailbox Messages</h2>
-              <Mail size={20} />
-            </div>
-            {mailbox.messages.length ? (
-              <ol aria-label="Mailbox Messages">
-                {mailbox.messages.map((message) => (
-                  <li key={message.id}>
-                    <article>
-                      <div className="mail-meta">
-                        <span>{label(message.direction)}</span>
-                        <time dateTime={message.created_at}>
-                          {new Date(message.created_at).toLocaleString()}
-                        </time>
-                      </div>
-                      <h3>{message.subject}</h3>
-                      <dl className="address">
-                        <div>
-                          <dt>From</dt>
-                          <dd>{message.sender}</dd>
-                        </div>
-                        <div>
-                          <dt>To</dt>
-                          <dd>{message.recipient}</dd>
-                        </div>
-                      </dl>
-                      <p>{message.body}</p>
-                    </article>
-                  </li>
-                ))}
-              </ol>
-            ) : (
-              <p>Your local inbox is empty.</p>
             )}
           </section>
         </div>

@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "@fontsource-variable/roboto/wght.css";
 import "./styles.css";
+import "./workspace-surfaces.css";
 export const metadata: Metadata = {
   title: "Recoup · Saving Board",
   description: "Your personal financial advocate.",
