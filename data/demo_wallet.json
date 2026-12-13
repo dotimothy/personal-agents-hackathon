@@ -1,0 +1,42 @@
+{
+  "cards": [
+    {
+      "id": "card_a",
+      "product_id": "product_a",
+      "alias": "Card A",
+      "is_default": false
+    },
+    {
+      "id": "card_b",
+      "product_id": "product_b",
+      "alias": "Card B",
+      "is_default": false
+    },
+    {
+      "id": "card_c",
+      "product_id": "product_c",
+      "alias": "Card C",
+      "is_default": false
+    },
+    {
+      "id": "card_d",
+      "product_id": "product_d",
+      "alias": "Card D",
+      "is_default": true
+    }
+  ],
+  "controlled_issuer_postings": [
+    {
+      "posting_id": "issuer-demo-laptop-001",
+      "user_id": "demo_user",
+      "card_id": "card_a",
+      "merchant": "Demo Electronics",
+      "category": "electronics",
+      "purchase_amount_cents": 149900,
+      "currency": "USD",
+      "posted_reward_cents": 7495,
+      "posted_at": "2026-12-13T19:30:00Z",
+      "status": "posted"
+    }
+  ]
+}
