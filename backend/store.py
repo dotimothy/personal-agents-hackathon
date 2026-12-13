@@ -83,6 +83,13 @@ def initialize():
             CREATE TABLE IF NOT EXISTS messages (
                 id INTEGER PRIMARY KEY, role TEXT NOT NULL, content TEXT NOT NULL, timestamp TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS traces (
+                id INTEGER PRIMARY KEY, mission_id TEXT NOT NULL REFERENCES mission(id),
+                attempt INTEGER NOT NULL, action TEXT NOT NULL, provider TEXT NOT NULL,
+                workflow_version TEXT NOT NULL, started_at TEXT NOT NULL,
+                expected_state TEXT NOT NULL, observed_state TEXT, latency_ms INTEGER,
+                outcome TEXT NOT NULL
+            );
             PRAGMA user_version=1;
             COMMIT;
         """)

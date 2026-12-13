@@ -78,6 +78,10 @@ def test_false_success_pauses(state):
     client.post("/agent/scan", headers=CLIENT)
     engine.tick(gym)
     assert gym.writes == 1
+    spans = client.get(f"/missions/{store.MISSION}/traces").json()
+    assert spans[-1]["observed_state"] == "paused"
+    assert spans[-1]["expected_state"] == "completed"
+    assert spans[-1]["latency_ms"] >= 0
 
 
 def test_changed_fee_pauses_before_write(state):

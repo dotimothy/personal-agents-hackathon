@@ -1,6 +1,7 @@
 """Durable workflow for a single controlled merchant and one local demo user."""
 import fcntl
 import json
+import time
 from datetime import UTC, datetime, timedelta
 
 from backend import store
@@ -117,15 +118,38 @@ def tick(adapter):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return
+        actions = {
+            "discovered": (research, "awaiting_approval"),
+            "researching": (research, "awaiting_approval"),
+            "queued": (submit, "verifying"),
+            "executing": (verify, "completed"),
+            "verifying": (verify, "completed"),
+        }
         with store.database() as db:
-            status = store.current(db)["status"]
+            row = store.current(db)
+        if row["status"] not in actions:
+            return
+        action, expected = actions[row["status"]]
+        started = time.monotonic()
+        attempt = row["attempt_count"] + int(row["status"] == "queued")
+        with store.database(write=True) as db:
+            # With the OS lock held, unfinished spans belong to a crashed worker.
+            db.execute("UPDATE traces SET outcome='interrupted' WHERE outcome='running'")
+            span = db.execute(
+                """INSERT INTO traces(mission_id,attempt,action,provider,workflow_version,
+                        started_at,expected_state,outcome) VALUES(?,?,?,?,?,?,?,?)""",
+                (store.MISSION, attempt, action.__name__, "playwright", "gym-v1",
+                 store.now(), expected, "running"),
+            ).lastrowid
         try:
-            if status in {"discovered", "researching"}:
-                research(adapter)
-            elif status == "queued":
-                submit(adapter)
-            elif status in {"executing", "verifying"}:
-                verify(adapter)
+            action(adapter)
         except Exception:
             with store.database(write=True) as db:
                 pause(db, "The local merchant check was interrupted. Review the membership before continuing.")
+        elapsed_ms = round((time.monotonic() - started) * 1000)
+        with store.database(write=True) as db:
+            observed = store.current(db)["status"]
+            db.execute(
+                "UPDATE traces SET observed_state=?,latency_ms=?,outcome=? WHERE id=?",
+                (observed, elapsed_ms, "success" if observed == expected else "paused", span),
+            )

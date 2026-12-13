@@ -89,6 +89,14 @@ def evidence_view():
         return [dict(r, simulation=True) for r in db.execute("SELECT * FROM evidence WHERE mission_id=? ORDER BY id", (store.MISSION,))]
 
 
+@app.get("/missions/{mission_id}/traces", dependencies=[Depends(known)])
+def trace_view():
+    with store.database() as db:
+        return [dict(r, simulation=True) for r in db.execute(
+            "SELECT * FROM traces WHERE mission_id=? ORDER BY id", (store.MISSION,)
+        )]
+
+
 def decision(input: Revision, approve):
     with store.database(write=True) as db:
         try:
