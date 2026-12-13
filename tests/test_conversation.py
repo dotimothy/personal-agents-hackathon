@@ -1,0 +1,74 @@
+import json
+
+import pytest
+
+from backend import conversation, store
+
+TERMS = {"fee_cents": 0, "effective_date": "2027-01-01", "monthly_price_cents": 5000}
+
+
+@pytest.fixture
+def db(monkeypatch, tmp_path):
+    monkeypatch.setenv("RECOUP_DB_PATH", str(tmp_path / "conversation.sqlite3"))
+    store.initialize()
+    with store.database(write=True) as connection:
+        connection.execute("UPDATE mission SET terms=? WHERE id=?", (json.dumps(TERMS), store.MISSION))
+        store.transition(connection, "awaiting_approval", "mission.awaiting_approval")
+        yield connection
+
+
+def send(db, text, identity="fixture-bound-identity"):
+    return conversation.respond(db, text, channel="photon", photon_identity=identity)["content"]
+
+
+@pytest.mark.parametrize(("decision", "status"), [("Approve", "queued"), ("Reject", "rejected")])
+def test_bound_decision_links_shared_reply_and_is_single_use(db, decision, status):
+    rev = store.current(db)["revision"]
+    command = f"{decision} Gym {rev}"
+    prompt = send(db, "Cancel my gym membership")
+    for requirement in ("Simulation", "$50.00 monthly", "$0.00 cancellation fee", TERMS["effective_date"], command):
+        assert requirement in prompt
+    prior = db.execute("SELECT COUNT(*) FROM messages").fetchone()[0]
+    result = send(db, command)
+    assert "Simulation" in result
+    assert db.execute("SELECT content FROM messages ORDER BY id DESC LIMIT 1").fetchone()[0] == result
+    assert db.execute("SELECT COUNT(*) FROM messages").fetchone()[0] == prior + 2
+    assert store.current(db)["status"] == status
+    assert "current gym membership terms" in send(db, command)
+    events = [json.loads(row[0]) for row in db.execute("SELECT payload FROM events WHERE type='message.created'")]
+    assert len(events) == 6 and all(event["channel"] == "photon" for event in events)
+
+
+def test_channel_and_identity_scope(db):
+    rev = store.current(db)["revision"]
+    command = f"Approve Gym {rev}"
+    with pytest.raises(ValueError, match="identity"):
+        conversation.respond(db, command, channel="photon")
+    conversation.respond(db, "Cancel my gym membership")
+    assert "current gym membership terms" in send(db, command)
+    send(db, "Check my gym membership")
+    assert "approval controls" in conversation.respond(db, command)["content"]
+    assert "current gym membership terms" in send(db, command, "different-binding")
+    assert "exact decision" in send(db, f"{command} and change my plan")
+    assert store.current(db)["status"] == "awaiting_approval"
+    assert not db.execute("SELECT 1 FROM approvals").fetchone()
+
+
+@pytest.mark.parametrize("modification", ["revision", "expiry", "terms"])
+def test_changed_and_expired_offers_require_a_new_prompt(db, modification):
+    rev = store.current(db)["revision"]
+    send(db, "Check gym")
+    if modification == "revision":
+        store.transition(db, "awaiting_approval", "mission.awaiting_approval")
+    elif modification == "terms":
+        db.execute("UPDATE mission SET terms=?", (json.dumps(dict(TERMS, fee_cents=1750)),))
+    else:
+        db.execute("UPDATE photon_consent_prompts SET expires_at=unixepoch()-1")
+    assert "current gym membership terms" in send(db, f"Approve Gym {rev}")
+    assert store.current(db)["status"] == "awaiting_approval"
+    assert not db.execute("SELECT 1 FROM approvals").fetchone()
+
+
+def test_shared_card_quote_and_ledger_answers(db):
+    assert "$52.46" in send(db, "Which card should I use for my $1,499 laptop?")
+    assert "$0.00" in conversation.respond(db, "How much have I saved?")["content"]
