@@ -1,0 +1,96 @@
+"""Read and operate the controlled Demo Fitness portal through Chromium."""
+
+import os
+from contextlib import contextmanager
+from typing import TypedDict
+from urllib.parse import urlsplit
+
+from playwright.sync_api import Page, sync_playwright
+
+
+class Membership(TypedDict):
+    status: str
+    monthly_price_cents: int
+    fee_cents: int
+    effective_date: str
+    confirmation_reference: str | None
+
+
+class TermsChanged(RuntimeError):
+    """The reviewed terms differ from the user's approved scope."""
+
+
+@contextmanager
+def merchant_page():
+    port = int(os.getenv("RECOUP_MERCHANT_PORT", "8001"))
+    if not 1 <= port <= 65535:
+        raise ValueError("Invalid local gym portal port")
+    origin = f"http://127.0.0.1:{port}"
+    channel = os.getenv("RECOUP_CHROME_CHANNEL") or None
+    with sync_playwright() as engine:
+        browser = engine.chromium.launch(channel=channel)
+        try:
+            context = browser.new_context(service_workers="block", java_script_enabled=False)
+            def local_only(route):
+                parsed = urlsplit(route.request.url)
+                if parsed.scheme == "http" and parsed.netloc == f"127.0.0.1:{port}":
+                    route.continue_()
+                else:
+                    route.abort()
+            context.route("**/*", local_only)
+            page = context.new_page()
+            page.set_default_timeout(5000)
+            response = page.goto(f"{origin}/gym")
+            if not response or not response.ok:
+                raise RuntimeError("The simulated gym account is unavailable")
+            yield page
+        finally:
+            browser.close()
+
+
+def observed(page: Page) -> Membership:
+    def value(field: str) -> str:
+        result = page.locator(f"#{field}").get_attribute("data-value")
+        if result is None:
+            raise ValueError(f"Missing merchant field {field}")
+        return result
+
+    status = value("status")
+    if status not in {"active", "cancelled"}:
+        raise ValueError("Unrecognized merchant membership state")
+    return Membership(
+        status=status,
+        monthly_price_cents=int(value("monthly_price_cents")),
+        fee_cents=int(value("fee_cents")),
+        effective_date=value("effective_date"),
+        confirmation_reference=value("confirmation_reference") or None,
+    )
+
+
+def read_membership() -> Membership:
+    with merchant_page() as page:
+        return observed(page)
+
+
+def cancel_membership(*, expected_terms: dict | None = None) -> Membership:
+    approved = expected_terms if expected_terms is not None else {
+        "fee_cents": 0, "monthly_price_cents": 5000, "effective_date": "2027-01-01",
+    }
+    with merchant_page() as page:
+        account = observed(page)
+        if account["status"] == "cancelled":
+            return account
+        page.locator('a[href="/gym/review"]').click()
+        review = observed(page)
+        material = ("fee_cents", "monthly_price_cents", "effective_date")
+        if review["fee_cents"] != 0 or any(review[key] != approved.get(key) for key in material):
+            raise TermsChanged("The final cancellation terms differ from the approval")
+        with page.expect_response(lambda response: response.url.endswith("/gym/cancel")) as submission:
+            page.locator('form[action="/gym/cancel"] button[type="submit"]').click()
+        if submission.value.status == 409:
+            raise TermsChanged("The merchant terms changed during submission")
+        if not submission.value.ok:
+            raise RuntimeError("The local merchant could not confirm submission")
+        # This observes the confirmation screen. The mission worker separately
+        # calls read_membership() before recording a verified cancellation.
+        return observed(page)
