@@ -125,6 +125,13 @@ def scan_view():
         return scan(db)
 
 
+@app.get("/transactions")
+def transactions():
+    with store.database() as db:
+        rows = db.execute("SELECT * FROM transactions WHERE user_id=? ORDER BY posted_on DESC", (store.USER,))
+        return [dict(row, simulation=True) for row in rows]
+
+
 @app.get("/messages")
 def messages():
     with store.database() as db:

@@ -73,7 +73,8 @@ def run(data):
                     assert dashboard["estimated_annual_savings_cents"] == 60000
                     assert dashboard["verified_recovery_cents"] == 0
                     evidence = get(base + f"/api/missions/{mission['id']}/evidence")
-                    assert any(item.get("confirmation_reference") for item in evidence), evidence
+                    assert "cancelled" in evidence[-1]["observed_state"].lower(), evidence
+                    assert evidence[-1]["confirmation_reference"], evidence
                     assert not external, f"Dashboard requested external URLs: {external}"
             print("PASS  Dashboard approval → merchant action → verified cancellation. Annual savings $600, recovered cash $0.")
         finally:

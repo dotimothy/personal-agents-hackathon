@@ -6,6 +6,8 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
+from backend.discovery import gym_recurrence, import_demo_transactions
+
 MISSION = "gym_cancellation"
 USER = "demo_user"
 ACCOUNT = "demo_fitness_membership"
@@ -89,13 +91,21 @@ def initialize():
     finally:
         conn.close()
     with database(write=True) as db:
+        import_demo_transactions(db, USER)
+        charges = gym_recurrence(db, USER)
+        if not charges:
+            raise ValueError("Demo ledger does not contain the expected recurring membership.")
         stamp = now()
         created = db.execute(
             "INSERT OR IGNORE INTO mission(id,status,revision,created_at,updated_at) VALUES(?,?,?,?,?)",
             (MISSION, "discovered", 1, stamp, stamp),
         ).rowcount
         if created:
-            event(db, "opportunity.discovered")
+            for charge in charges:
+                evidence(db, "Synthetic Checking Ledger",
+                         f"Demo Fitness charge of ${charge['amount_cents']/100:.2f} on {charge['posted_on']}.",
+                         charge["source_id"])
+            event(db, "opportunity.discovered", {"source_ids": [c["source_id"] for c in charges]})
             message(db, "assistant", "I found a $50 monthly Demo Fitness membership in your demo account. I’ll check the cancellation terms.")
 
 
