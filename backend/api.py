@@ -8,9 +8,9 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from backend import card_quotes, conversation, engine, rewards, store
+from backend import auto_mode, card_quotes, conversation, engine, rewards, store
 from backend.integrations import local_mail
-from backend.models.contracts import MailApproval, CardEdit, CardInput, Dashboard, MessageInput, Mission, PurchaseInput, Revision
+from backend.models.contracts import AutoPermissions, MailApproval, CardEdit, CardInput, Dashboard, MessageInput, Mission, PurchaseInput, Revision
 
 log = logging.getLogger(__name__)
 
@@ -22,6 +22,10 @@ def process_local_mail():
 
 async def worker(stop, adapter):
     while not stop.is_set():
+        try:
+            await asyncio.to_thread(auto_mode.tick)
+        except Exception:
+            log.exception("Automatic scan could not finish.")
         try:
             await asyncio.to_thread(engine.tick, adapter)
         except Exception:
@@ -163,6 +167,23 @@ def transactions():
     with store.database() as db:
         rows = db.execute("SELECT * FROM transactions WHERE user_id=? ORDER BY posted_on DESC", (store.USER,))
         return [dict(row, simulation=True) for row in rows]
+
+
+@app.get("/auto-mode")
+def auto_mode_view():
+    with store.database() as db:
+        return auto_mode.state(db)
+
+
+@app.put("/auto-mode", dependencies=[Depends(mutation)])
+def set_auto_permissions(permissions: AutoPermissions):
+    with store.database(write=True) as db:
+        try:
+            return auto_mode.configure(db, permissions.model_dump(exclude_none=True))
+        except engine.Conflict as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
 
 
 @app.get("/mail")

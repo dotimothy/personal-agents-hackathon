@@ -15,6 +15,12 @@ Setup needs internet access on first use to provision Python 3.12, locked Python
 
 The launcher uses three loopback ports. Set `RECOUP_WEB_PORT`, `RECOUP_API_PORT`, and `RECOUP_MERCHANT_PORT` to override 3000, 8000, and 8001. SQLite data and service logs persist in `.recoup/`. To try a fresh simulation, set `RECOUP_DATA_DIR` to a new empty directory when launching.
 
+## Try Auto Mode
+
+Open **Auto Mode**, enable **Automatic Scans**, and save. Recoup scans the synthetic data immediately and every five minutes while running. The internet offer compares two equivalent plans and shows $240 in potential yearly savings. Finding the offer does not switch plans.
+
+For the cancellation demo, start with an active demo membership. Review its monthly price, cancellation date and $0 maximum fee, then separately grant the 24-hour gym permission. Recoup must find at least 60 days of documented non-use in the demo attendance record before submitting. It independently checks the merchant account before recording savings. Use **Disable Auto Mode** to stop future scans and revoke permission for future actions. Use a new `RECOUP_DATA_DIR` for a fresh active membership if you have already run the gym demo.
+
 ## Test The Local Inbox
 
 Open **Inbox** on the dashboard. The simulated receipt shows a $1,499 laptop eligible for a $200 adjustment. Select **Approve And Send Request** to send the request to the local merchant simulator. The reply is saved across restarts. Recovered cash stays at $0 pending settlement. Both offline and Photon modes use this built-in SQLite mailbox without an email provider account. All addresses in this workflow are simulated.

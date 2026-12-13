@@ -29,7 +29,39 @@ def get(url):
         return json.load(response)
 
 
-def run(data, false_success):
+def exercise_auto(page, base):
+    page.get_by_role("button", name="Auto Mode", exact=True).click()
+    scan = page.get_by_role("checkbox", name="Enable Automatic Scans")
+    cancel = page.get_by_role("checkbox", name="Allow Fee-Free Gym Cancellation")
+    save = page.get_by_role("button", name="Save Permissions", exact=True)
+    expect(scan).not_to_be_checked()
+    scan.check()
+    save.click()
+    expect(page.get_by_test_id("plan-deals")).to_contain_text("$240", timeout=20000)
+    assert get(base + "/api/dashboard")["estimated_annual_savings_cents"] == 0
+    assert get(base + "/api/auto-mode")["usage"]["eligible"]
+    expect(cancel).to_be_enabled()
+    cancel.check()
+    save.click()
+    end = time.monotonic() + 30
+    while True:
+        dashboard = get(base + "/api/dashboard")
+        gym = dashboard["missions"][0]
+        if gym["status"] == "completed":
+            break
+        assert gym["status"] not in {"paused", "failed", "rejected"}, gym
+        assert time.monotonic() < end, gym
+        time.sleep(0.25)
+    assert gym["attempt_count"] == 1
+    assert dashboard["estimated_annual_savings_cents"] == 60000
+    assert dashboard["verified_recovery_cents"] == 0
+    page.get_by_role("button", name="Disable Auto Mode", exact=True).click()
+    expect(scan).not_to_be_checked()
+    assert not get(base + "/api/auto-mode")["enabled"]
+    print("PASS  Scan-only found a $240/year offer. Scoped consent cancelled one unused gym membership, verified $600/year.")
+
+
+def run(data, false_success, automatic=False):
     web, api, merchant = ports()
     base = f"http://127.0.0.1:{web}"
     env = dict(os.environ, RECOUP_DATA_DIR=str(data), RECOUP_API_PORT=api,
@@ -62,6 +94,10 @@ def run(data, false_success):
                     before = get(base + "/api/dashboard")
                     assert before["estimated_annual_savings_cents"] == before["verified_recovery_cents"] == 0
                     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                    if automatic:
+                        exercise_auto(page, base)
+                        assert not external, external
+                        return
                     if false_success:
                         page.get_by_role("button", name="Message Recoup", exact=True).click()
                         page.get_by_role("dialog").get_by_role("button", name="Approve Cancellation").click()
@@ -131,11 +167,11 @@ def run(data, false_success):
 
 
 if __name__ == "__main__":
-    for false_success in (False, True):
+    for false_success, automatic in [(False, False), (True, False), (False, True)]:
         with TemporaryDirectory(prefix="recoup-smoke-") as temp:
             data = Path(temp)
             try:
-                run(data, false_success)
+                run(data, false_success, automatic)
             except Exception:
                 for path in sorted(data.glob("*.log")):
                     print(f"{path.name}\n{path.read_text()[-2000:]}", file=sys.stderr)

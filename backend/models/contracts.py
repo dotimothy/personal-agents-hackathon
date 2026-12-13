@@ -8,6 +8,14 @@ class Revision(BaseModel):
     revision: int = Field(ge=1)
 
 
+class AutoPermissions(BaseModel):
+    model_config = {"extra": "forbid", "strict": True}
+    enabled: bool
+    allow_gym_cancel: bool
+    revision: int = Field(ge=0)
+    mission_revision: int | None = Field(default=None, ge=1)
+
+
 class MailApproval(BaseModel):
     model_config = {"extra": "forbid"}
     revision: int = Field(strict=True, ge=1)
@@ -30,6 +38,7 @@ class Membership(GymTerms):
 
 class Mission(BaseModel):
     id: str
+    account_id: str | None = None
     user_id: str
     title: str
     category: str

@@ -4,7 +4,7 @@ import hashlib
 import json
 import re
 
-from backend import card_chat, engine, store
+from backend import auto_mode, card_chat, engine, store
 from backend.integrations import local_mail
 
 DECISION = re.compile(r"(Approve|Reject) Gym ([1-9][0-9]{0,17})", re.IGNORECASE)
@@ -64,6 +64,16 @@ def answer(db, content, binding):
     if card_response is not None:
         return card_response, None
     words = content.lower()
+    if re.search(r"\b(auto[- ]?mode|better deals?|cheaper (?:internet|plans?))\b", words):
+        settings = auto_mode.state(db)
+        if not settings["enabled"]:
+            return "Auto Mode is off. Open Auto Mode on the dashboard to enable scheduled scans.", None
+        if settings["deals"]:
+            deal = settings["deals"][0]
+            estimate = card_chat.money(deal["estimated_annual_savings_cents"])
+            return (f"The latest demo scan found {deal['title']} from {deal['merchant']} "
+                    f"with potential savings of {estimate} per year. Review the comparison in Auto Mode."), None
+        return "Automatic scans are on. The latest results and permissions are in Auto Mode.", None
     if re.search(r"\b(refund|inbox|receipt|price adjustment)\b", words):
         case = local_mail.state(db, store.USER)["refund"]
         amount = card_chat.money(case["potential_recovery_cents"])

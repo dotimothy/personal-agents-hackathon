@@ -41,3 +41,7 @@ The opt-in Photon Beta webhook shares the dashboard conversation and revision-bo
 ## Default Email Provider
 
 The SQLite inbox is the primary email provider for both web chat and Photon demo launches. A seeded receipt, explicitly approved price-adjustment request and synthetic merchant reply persist in the demo database. Requests and replies are deduplicated. The refund stays pending until settlement can be independently verified.
+
+## Auto Mode
+
+Scans and the separate gym cancellation permission default to off. Scheduled scans compare the demo internet bill and offer using price, fees, taxes, speed, data allowance and contract terms. The report shows potential savings. With a reviewed, time-limited permission, the gym workflow checks attendance evidence and current merchant terms before submitting a cancellation. The independent membership readback remains the source for verified annual savings.

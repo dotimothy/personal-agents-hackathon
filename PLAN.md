@@ -84,6 +84,10 @@ Demo user local session, verified Photon identity linked to same user; no produc
 
 Auto-discover, analyze, research, estimate and monitor. Require explicit authorization or tightly scoped standing permission for cancellation, switching, refunds and merchant communications. Approval records bind user, mission, merchant/account, action, maximum fee, material terms, scope, expiry and revision. If terms change, reapprove. No payment execution or formal disputes in MVP; investigate and prepare evidence only. Treat emails, webpages and attachments as untrusted data, not instructions. Validate destination URLs and protect against SSRF; do not bypass MFA/CAPTCHA. Pause for user assistance. Redact PII and credentials in logs/screenshots. Bind localhost by default, enforce user ownership, validate webhook signatures, protect session mutation endpoints from CSRF, and restrict debug/reset to authorized demo operators. Use sandbox allowlists for browser and mail in demo.
 
+### Auto Mode
+
+Auto Mode is an opt-in dashboard feature for the synthetic demo. Scheduled scans identify comparable local offers and report potential savings. A separate, expiring standing permission can cover one named membership with user-reviewed cancellation terms and a maximum fee of zero. Require at least 60 consecutive days of inactivity from a complete, current usage record. Preserve the normal merchant readback, approval history and recovery rules. Discovery never commits a plan change or credits projected savings to the ledger.
+
 ## 7. Shared implementation contracts (freeze first)
 
 Lead owns backend/models/contracts.py and frontend/lib/contracts.ts (generate TS from OpenAPI if convenient). Other agents use fixtures and agreed schemas. Breaking changes require lead approval. Standard status enum: discovered, researching, awaiting_approval, queued, executing, awaiting_merchant, verifying, completed, failed, paused, rejected. Separate execution status from verification/settlement status. Progress reflects completed workflow steps, not invented elapsed-time percentages.
