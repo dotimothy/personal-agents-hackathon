@@ -12,7 +12,8 @@
 }
 .board-flow > div { flex: 1 1 210px; }
 .board-flow p, .ledger .vendor-note { color: var(--muted); font-size: 13px; }
-.board-flow button { white-space: nowrap; }
+.board-flow button { white-space: nowrap; min-height: 44px; }
+.board-flow .board-evidence-link { display: none; }
 .ledger .vendor-note { margin: 4px 0 12px; }
 .vendor-link { display: inline-flex; align-items: center; gap: 3px; color: var(--green); text-decoration: underline; text-underline-offset: 3px; }
 .merchant-view { background: var(--white); border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-top: 12px; }
@@ -31,3 +32,36 @@
 
 .run-next-check { margin-top: 8px; }
 .run-metrics div { display: flex; gap: 8px; color: var(--muted); font-size: 12px; }
+
+@media (max-width: 660px) {
+  .board-flow {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 9px;
+    padding: 12px;
+  }
+  .board-flow p,
+  .merchant-view p { font-size: 14px; }
+  .board-flow button,
+  .frame-controls button { min-height: 44px; }
+  .board-flow .board-evidence-link { display: inline-flex; }
+  .meadow {
+    display: flex;
+    min-height: clamp(144px, 44vw, 220px);
+    text-align: center;
+  }
+  .meadow .explorer { width: 74px; height: 85px; }
+  .meadow .board-caption {
+    bottom: 7px;
+    padding: 3px 10px;
+    font-size: 17px;
+  }
+  .board-details summary {
+    min-height: 46px;
+    padding: 11px 9px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: #eef2e6;
+  }
+  .board-sidebar { width: 100%; }
+}
