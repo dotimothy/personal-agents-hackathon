@@ -107,6 +107,8 @@ On desktop, the sidebar can collapse to an icon rail. The browser remembers the 
 
 The dashboard opens with a short animation of the explorer collecting coins. The splash fades into the Saving Board after three seconds or as soon as Enter Saving Board is selected. Reduce Motion shows the static illustration and opens the board immediately when the splash closes. Twelve destinations and five sponsor stops share one map. Select a sponsor to inspect its evidence and use Full Screen during a presentation.
 
+The regular Saving Board opens with Total Money Recovered, Estimated Annual Savings, and Pending Opportunities above the map.
+
 Every demo entry point defaults to automatic approval. A request in linked WhatsApp or dashboard chat authorizes the supported synthetic workflow. Opening the dashboard or asking for transactions leaves it idle. Old home service cancellations must be verified before new enrollment can start. A destination is required for enrollment. Set `RECOUP_DEMO_AUTO_APPROVE=0` when launching `./demo.sh` to demonstrate manual approvals.
 
 The explorer visits a category landmark, lifts its miniature, and carries it through the merchant check. A verified cancellation moves the miniature into the sash. A paused check keeps it in hand. The run inspector shows both states when motion is reduced.

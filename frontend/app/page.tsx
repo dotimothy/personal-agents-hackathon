@@ -352,6 +352,29 @@ export default function Page() {
     setView(nextView);
     window.scrollTo(0, 0);
   };
+  const savingsSummary = (
+    <section className="summary" aria-label="Savings Summary">
+      <Metric
+        title="Total Money Recovered"
+        value={data ? money(data.verified_recovery_cents) : "—"}
+        icon={CircleDollarSign}
+        variant="cash"
+      />
+      <Metric
+        title="Estimated Annual Savings"
+        value={data ? money(data.estimated_annual_savings_cents) : "—"}
+        icon={Sprout}
+        variant="savings"
+        testId="annual-savings"
+      />
+      <Metric
+        title="Pending Opportunities"
+        value={data ? String(data.pending_opportunities) : "—"}
+        icon={Telescope}
+        variant="pending"
+      />
+    </section>
+  );
   const missionCards = (
     <>
       {data?.missions.map((m) => (
@@ -466,6 +489,7 @@ export default function Page() {
           </span>
         </header>
         <div className="content">
+          {view === "Saving Board" && !mapExpanded && savingsSummary}
           {!(view === "Saving Board" && mapExpanded) && <div className="title-line">
             {view !== "Saving Board" && <h1>{view}</h1>}
             <button className="chat-launch" onClick={openChat}>
@@ -487,29 +511,7 @@ export default function Page() {
           {view === "Saving Board" && <Board mission={data?.missions.find(item => item.mission_type === "cancel_subscription")}
                 openChat={openChat} expanded={mapExpanded} setExpanded={setMapExpanded} detailsOpen={mapDetailsOpen} setDetailsOpen={setMapDetailsOpen} data={data} offline={offline} disabled={busy || offline || !data} reduced={reduced} select={navigate}
                 start={() => mutate("messages", { content: "Save me money" })} />}
-          {(view === "Saving Board" || view === "Your Vault") && (
-            <div className="summary">
-              <Metric
-                title="Total Money Recovered"
-                value={data ? money(data.verified_recovery_cents) : "—"}
-                icon={CircleDollarSign}
-                variant="cash"
-              />
-              <Metric
-                title="Estimated Annual Savings"
-                value={data ? money(data.estimated_annual_savings_cents) : "—"}
-                icon={Sprout}
-                variant="savings"
-                testId="annual-savings"
-              />
-              <Metric
-                title="Pending Opportunities"
-                value={data ? String(data.pending_opportunities) : "—"}
-                icon={Telescope}
-                variant="pending"
-              />
-            </div>
-          )}
+          {view === "Your Vault" && savingsSummary}
           {view === "Saving Board" && actions}
           {view === "Saving Board" && data?.auto_scan && (
             <section className="panel detail scan-overview">

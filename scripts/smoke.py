@@ -343,6 +343,8 @@ def run(data, false_success, automatic=False):
                     expect(map_view.locator(".map-place")).to_have_count(12)
                     expect(map_view.locator(".map-stop")).to_have_count(5)
                     expect(map_view).to_have_attribute("data-expanded", "true")
+                    summary = page.get_by_role("region", name="Savings Summary", exact=True)
+                    expect(summary).to_be_hidden()
                     assert map_view.locator(".meadow").bounding_box() == dict(x=0, y=0, **viewport)
                     inspector = map_view.get_by_role("complementary", name="Run Details")
                     expect(inspector).to_be_hidden()
@@ -387,6 +389,9 @@ def run(data, false_success, automatic=False):
                     expect(map_view).to_have_attribute("data-expanded", "true")
                     map_view.get_by_role("button", name="Exit Full Screen").click()
                     expect(map_view).to_have_attribute("data-expanded", "false")
+                    expect(summary.locator(".metric")).to_have_count(3)
+                    expect(summary).to_be_visible()
+                    assert summary.bounding_box()["y"] + summary.bounding_box()["height"] <= map_view.bounding_box()["y"]
                     approve = page.get_by_role("button", name="Approve Cancellation", exact=True)
                     expect(approve).to_be_enabled(timeout=30000)
                     check_design_labels(page)
