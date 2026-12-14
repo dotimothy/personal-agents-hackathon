@@ -148,22 +148,24 @@ export function Board({ mission, data, disabled, offline, start, reduced, select
     && Date.parse(mission.updated_at) >= Date.parse(run.finished_at);
   const followMerchant = replay ? entry?.workflow === "gym" : merchantActive || (!invitation && recentOutcome);
   const move = replay ? record?.move : data?.move_plan;
-  const pieces = cancellationPieces(replay && !record?.includes_gym ? undefined : mission, move).map(piece => ({...piece, landmark: spaces.findIndex(space => space.name === piece.category)}));
+  const pieces = cancellationPieces(replay && !record?.includes_gym ? undefined : mission, move, replay ? null : data).map(piece => ({...piece, landmark: spaces.findIndex(space => space.name === piece.category)}));
   const moveStage = move && !invitation && (!run || move.updated_at >= run.started_at) &&
     (!followMerchant || !mission || move.updated_at >= mission.updated_at) ? moveStages[move.status] : null;
   const activeTrial = !replay && data?.free_trials?.find(trial => trial.state === "verifying");
+  const activeTicket = !replay && (data?.concert_state === "requested" || data?.concert_state === "verifying");
   const selected = selection?.key === selectionKey ? selection.name
     : incoming ? (entry.state === "received" ? "Photon" : "OpenAI")
-    : activeTrial ? "Notte" : moveStage ? (move?.status === "scanning" ? "smol Machines" : "Notte") : currentSponsor;
+    : activeTrial || activeTicket ? "Notte" : moveStage ? (move?.status === "scanning" ? "smol Machines" : "Notte") : currentSponsor;
   const answered = entry?.state === "processed" && !entry.workflow && (replay ||
     ((!run || (finished && entry.received_at >= finished)) && !merchantActive &&
      (!mission || entry.received_at >= mission.updated_at) && (!move || entry.received_at >= move.updated_at)));
-  const location = incoming ? "Your Home" : activeTrial ? "Free Trials" : answered ? "Your Home" : moveStage ? moveStage[1] : followMerchant ? (mission?.status === "completed" ? "Your Vault" : "Gym") : state.location;
+  const location = incoming ? "Your Home" : activeTicket ? "Refunds" : activeTrial ? "Free Trials" : answered ? "Your Home" : moveStage ? moveStage[1] : followMerchant ? (mission?.status === "completed" ? "Your Vault" : "Gym") : state.location;
   const activeSpace = spaces.find(space => space.name === location)!;
-  const messageSponsor = incoming ? (entry.state === "received" ? "Photon" : "OpenAI") : !activeTrial && answered && entry.platform !== "web" ? "Photon" : null;
+  const messageSponsor = incoming ? (entry.state === "received" ? "Photon" : "OpenAI") : !activeTicket && !activeTrial && answered && entry.platform !== "web" ? "Photon" : null;
   const activeMoveSponsor = move?.status === "scanning" ? "smol Machines"
     : move?.status === "executing" || move?.status === "enrolling" ? "Notte" : null;
-  const liveSponsor = messageSponsor ?? (invitation && ["pending", "sending", "accepted"].includes(invitation) ? "Photon" : null);
+  const liveSponsor = messageSponsor ?? (invitation && ["pending", "sending", "accepted"].includes(invitation) ? "Photon" : null) ?? activeMoveSponsor ?? (activeTrial || activeTicket ? "Notte"
+    : !followMerchant && !moveStage && run?.steps.find(step => step.status === "running" && step.sponsor !== "TraceRoot")?.sponsor);
   const explorerPoint = visit?.point ?? (liveSponsor ? stops[sponsors.findIndex(s => s.name === liveSponsor)] : activeSpace.point);
   const liveRequest = replay ? undefined : entry?.id;
   const previousRequest = useRef(liveRequest);
@@ -171,7 +173,7 @@ export function Board({ mission, data, disabled, offline, start, reduced, select
     if (liveRequest !== undefined && liveRequest !== previousRequest.current) clearVisit();
     previousRequest.current = liveRequest;
   }, [liveRequest]);
-  const activeLabel = replay && !record && !incoming ? "Opening Request" : incoming ? (entry.state === "received" ? "Message Received" : "Routing Request") : activeTrial ? "Checking Trial Cancellation" : answered ? "Message Answered" : moveStage ? moveStage[0] : followMerchant && mission ? label(mission.current_action) : starting ? "Starting Scan" : state.title;
+  const activeLabel = replay && !record && !incoming ? "Opening Request" : incoming ? (entry.state === "received" ? "Message Received" : "Routing Request") : activeTicket ? "Checking Ticket Cancellation" : activeTrial ? "Checking Trial Cancellation" : answered ? "Message Answered" : moveStage ? moveStage[0] : followMerchant && mission ? label(mission.current_action) : starting ? "Starting Scan" : state.title;
   const statusMode = replay ? "Request Replay" : offline ? "Updates Paused" : !data ? "Connecting" : "Live Status";
   function explorerMessage() {
     if (walking && visit) {
@@ -183,6 +185,7 @@ export function Board({ mission, data, disabled, offline, start, reduced, select
     if (offline && !replay) return "I’m waiting to reconnect.";
     if (incoming) return entry.state === "received" ? "I got your message." : "I’m reading your request.";
     if (replay && !record) return "I’m opening this request.";
+    if (activeTicket) return "I’m checking the John Summit ticket refund with the merchant.";
     if (activeTrial) return `I’m checking the ${activeTrial.merchant} cancellation before its renewal.`;
     if (answered) {
       const reply = record?.reply?.trim();
@@ -265,7 +268,7 @@ export function Board({ mission, data, disabled, offline, start, reduced, select
       </div>
       <div className="board-layout">
         <div className="frame"><div className="board"><div className="meadow">
-          <BoardTerrain speech={speech} pieces={pieces} landmarks={landmarks}
+          <BoardTerrain speech={speech} pieces={pieces} inventoryReady={replay ? Boolean(record) : Boolean(data)} landmarks={landmarks}
             point={[explorerPoint[0] + 2, explorerPoint[1] + 6]} mobilePoint={[explorerPoint[2] + 4, explorerPoint[3] + 5]}
             reduced={reduced} visit={walking ? visit.id : null} onArrival={finishVisit} />
           <svg className="map-paths" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
@@ -289,7 +292,7 @@ export function Board({ mission, data, disabled, offline, start, reduced, select
           })}
           {sponsors.map(({ name, icon: Icon }, i) => {
             const step = !moveStage && run?.steps.find(item => item.sponsor === name);
-            return <button className="map-stop" data-live={liveSponsor ? name === liveSponsor : moveStage ? name === activeMoveSponsor : step && step.status === "running"} key={name} style={position(stops[i])} aria-pressed={selected === name}
+            return <button className="map-stop" data-live={liveSponsor ? name === liveSponsor : step && step.status === "running"} key={name} style={position(stops[i])} aria-pressed={selected === name}
               data-walking={walking && visit.target.kind === "sponsor" && visit.target.name === name}
               aria-label={name + " · " + (step ? labels[step.status] : "Ready")} aria-controls="map-run-details"
               onClick={event => walkTo({ kind: "sponsor", name }, stops[i], event.currentTarget)}>

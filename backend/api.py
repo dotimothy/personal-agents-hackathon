@@ -112,7 +112,7 @@ def dashboard():
         move_plan, savings_run = moving.latest(db), savings_activity.latest(db)
         return dict(
             store.dashboard(db), board_requests=board_log.feed(db), move_plan=move_plan, cancellation_frames=browser_activity.frames(db),
-            browser_session=browser_activity.latest_session(db), free_trials=free_trials.snapshot(db),
+            concert_state=concert.board_state(db), browser_session=browser_activity.latest_session(db), free_trials=free_trials.snapshot(db),
             demo_session=store.current(db)["created_at"] if os.getenv("RECOUP_DEMO_RESTART_FILE") else None,
             demo_auto_approve=store.demo_auto_approve(db), demo_invitation=savings_activity.pending_invitation(db),
             savings_run=savings_run, last_chat_provider=last[0] if last else None, auto_scan=auto_mode.overview(db),

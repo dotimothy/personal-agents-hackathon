@@ -181,6 +181,8 @@ export function mountTrailScene(canvas: HTMLCanvasElement, landmarks: number[][]
     started: number; duration: number; slot: number; depositAt?: number;
   };
   const tokens = new Map<string, Token>();
+  let firstInventory = true;
+  const previouslyPocketed = new Set<string>();
   const palm = new Vector3();
   const screenPoint = new Vector3();
   const pocket = new Vector3();
@@ -310,7 +312,9 @@ export function mountTrailScene(canvas: HTMLCanvasElement, landmarks: number[][]
         let token = tokens.get(piece.key);
         if (!token) {
           // A completed item loaded from history already lives in the sash.
-          if (piece.phase === "pocketed") continue;
+          if (firstInventory && piece.phase === "pocketed") previouslyPocketed.add(piece.key);
+          if (previouslyPocketed.has(piece.key) && piece.phase === "pocketed") continue;
+          previouslyPocketed.delete(piece.key);
           const mesh = buildings[piece.landmark].clone();
           scene.add(mesh);
           let liftAt = performance.now();
@@ -322,10 +326,11 @@ export function mountTrailScene(canvas: HTMLCanvasElement, landmarks: number[][]
             pickups.push({from: previous?.to ?? current, to: [coords[offset] + 2, coords[offset + 1] + 6], started});
             liftAt = started + 550;
           }
-          token = { mesh, landmark: piece.landmark, phase: piece.phase, slot,
+          token = { mesh, landmark: piece.landmark, phase: "carrying", slot,
             started: liftAt, duration: reduced ? 0 : 500 };
           tokens.set(piece.key, token);
-        } else if (piece.phase === "pocketed" && token.phase === "carrying") {
+        }
+        if (piece.phase === "pocketed" && token.phase === "carrying") {
           // A fast merchant response can arrive before the character reaches the landmark.
           token.depositAt ??= Math.max(performance.now(), token.started + token.duration + 180);
         }
@@ -335,6 +340,7 @@ export function mountTrailScene(canvas: HTMLCanvasElement, landmarks: number[][]
         }
         if (token.phase === "carrying") token.slot = slot++;
       }
+      firstInventory = false;
       idleCoin.visible = slot === 0;
       draw();
     },

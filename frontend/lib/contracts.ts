@@ -83,6 +83,7 @@ export interface RequestDetail {
   savings: SavingsRun | null; move: import("./move-state").MovePlan | null;
 }
 export interface Dashboard {
+  concert_state?: "booked" | "requested" | "verifying" | "cancelled" | "paused";
   board_requests?: BoardRequest[];
   transaction_activity: TransactionActivity;
   move_plan: import("./move-state").MovePlan | null;

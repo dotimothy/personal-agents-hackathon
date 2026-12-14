@@ -234,6 +234,7 @@ class RequestDetail(BaseModel):
 
 
 class Dashboard(BaseModel):
+    concert_state: Literal["booked","requested","verifying","cancelled","paused"] = "booked"
     board_requests: list[BoardRequest] = Field(default_factory=list)
     transaction_activity: TransactionActivity = Field(default_factory=TransactionActivity)
     move_plan: MovePlan | None = None

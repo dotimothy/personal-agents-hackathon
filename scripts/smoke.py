@@ -150,7 +150,9 @@ def exercise_board_inbox(page, db_path):
             feed = page.get_by_role("region", name="Incoming Messages")
             expect(feed).to_contain_text(content)
             expect(feed).to_contain_text("Received · Waiting For Agent")
-            photon_gateway.deliver_one(config, send=lambda *args: "local-reply")
+            # The dispatcher sends earlier workflow updates before this request’s reply.
+            while photon_gateway.deliver_one(config, send=lambda *args: "local-reply"):
+                pass
             expect(feed).to_contain_text("Accepted By Photon")
         feed.get_by_role("button", name="Message History").click()
         feed.get_by_role("button", name=re.compile("WhatsApp.*Save me money")).click()
@@ -186,7 +188,9 @@ def exercise_board_inbox(page, db_path):
         expect(preview).to_contain_text("Message Received")
         expect(page.locator('.map-stop[data-live="true"]')).to_have_text("Photon")
         expect(page.locator(".board-status-mode")).to_have_text("Live Status")
-        photon_gateway.deliver_one(config, send=lambda *args: "local-reply")
+        # The dispatcher sends earlier workflow updates before this request’s reply.
+        while photon_gateway.deliver_one(config, send=lambda *args: "local-reply"):
+            pass
         expect(preview).to_contain_text("Message Answered")
         expect(page.locator(".explorer-speech")).to_contain_text("$")
     print("PASS  Open board followed WhatsApp through receipt and reply, including with a stalled event stream.")

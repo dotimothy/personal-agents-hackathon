@@ -1,4 +1,4 @@
-import type { Mission } from "./contracts";
+import type { Dashboard, Mission } from "./contracts";
 import type { MovePlan } from "./move-state";
 
 export interface BoardPiece {
@@ -8,7 +8,7 @@ export interface BoardPiece {
   phase: "carrying" | "pocketed";
 }
 
-export function cancellationPieces(mission?: Mission, move?: MovePlan | null): BoardPiece[] {
+export function cancellationPieces(mission?: Mission, move?: MovePlan | null, dashboard?: Dashboard | null): BoardPiece[] {
   const pieces: BoardPiece[] = [];
   if (mission && ["discovered", "researching", "awaiting_approval", "queued", "executing",
       "verifying", "paused", "completed"].includes(mission.status)) {
@@ -24,6 +24,17 @@ export function cancellationPieces(mission?: Mission, move?: MovePlan | null): B
         name: service.merchant, category: service.kind === "internet" ? "Bills" : "Utility Center",
         phase: verified ? "pocketed" : "carrying" });
     }
+  }
+  for (const trial of dashboard?.free_trials ?? []) {
+    if (trial.state === "verifying" || (trial.state === "cancelled" && trial.receipt)) {
+      pieces.push({ key: trial.source_id, name: trial.merchant, category: "Free Trials",
+        phase: trial.state === "cancelled" ? "pocketed" : "carrying" });
+    }
+  }
+  const ticket = dashboard?.concert_state;
+  if (ticket === "requested" || ticket === "verifying" || ticket === "cancelled") {
+    pieces.push({ key: "demo_john_summit", name: "John Summit Ticket", category: "Refunds",
+      phase: ticket === "cancelled" ? "pocketed" : "carrying" });
   }
   return pieces;
 }

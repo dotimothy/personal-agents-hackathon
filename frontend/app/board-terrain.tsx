@@ -2,8 +2,8 @@ import { Bolt, Dumbbell, Landmark } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState, type CSSProperties } from "react";
 import type { LandmarkPiece, mountTrailScene, TrailPoint } from "./savings-trail-scene";
 
-export function BoardTerrain({ point, mobilePoint, reduced, landmarks, pieces, speech, visit, onArrival }: {
-  speech: string; landmarks: number[][]; pieces: LandmarkPiece[]; point: TrailPoint; mobilePoint: TrailPoint; reduced: boolean;
+export function BoardTerrain({ point, mobilePoint, reduced, landmarks, pieces, inventoryReady, speech, visit, onArrival }: {
+  inventoryReady: boolean; speech: string; landmarks: number[][]; pieces: LandmarkPiece[]; point: TrailPoint; mobilePoint: TrailPoint; reduced: boolean;
   visit: number | null; onArrival: (visit: number) => void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -67,7 +67,7 @@ export function BoardTerrain({ point, mobilePoint, reduced, landmarks, pieces, s
       media.removeEventListener("change", move);
     };
   }, [x, y, mobileX, mobileY, visit, reduced, ready]);
-  useEffect(() => { if (ready) scene.current?.carry(pieces, reduced); }, [pieces, reduced, ready]);
+  useEffect(() => { if (ready && inventoryReady) scene.current?.carry(pieces, reduced); }, [pieces, reduced, ready, inventoryReady]);
   const explorerPosition = {
     "--x": point[0] + "%", "--y": point[1] + "%",
     "--mx": mobilePoint[0] + "%", "--my": mobilePoint[1] + "%",

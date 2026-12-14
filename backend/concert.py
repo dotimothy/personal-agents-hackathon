@@ -47,6 +47,11 @@ def initialize(db):
         state TEXT NOT NULL, receipt TEXT)""")
 
 
+def board_state(db):
+    row = db.execute("SELECT state FROM concert_cancellations WHERE source_id=?", (SOURCE,)).fetchone()
+    return row["state"] if row and row["state"] != "queued" else "booked"
+
+
 def status(db):
     row = db.execute("SELECT * FROM concert_cancellations WHERE source_id=?", (SOURCE,)).fetchone()
     if row is None or row["state"] == "queued":
