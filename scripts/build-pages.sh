@@ -15,7 +15,7 @@ cp "$frontend/app/pitch"/{page.tsx,pitch-viewer.tsx,pitch.css} "$stage/app/pitch
 cp "$frontend/app/video"/{page.tsx,demo-player.tsx} "$stage/app/video/"
 cp "$frontend/lib"/{brand.ts,showcase-paths.ts} "$stage/lib/"
 cp -R "$frontend/app/project" "$stage/app/"
-cp "$frontend/public/recoup-gold-sash.webp" "$stage/public/"
+cp "$frontend/public/recoup-saver.png" "$stage/public/"
 cp -R "$frontend/public/pitch" "$frontend/public/showcase" "$stage/public/"
 cp "$root/design/showcase/recoup-saving-board.pptx" "$stage/public/"
 ln -s "$frontend/node_modules" "$stage/node_modules"

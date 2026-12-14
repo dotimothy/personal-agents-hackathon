@@ -134,3 +134,5 @@ Linked WhatsApp demos reconcile recent inbound messages with Photon’s authenti
 Nightline Tickets posts an eligible John Summit refund in the same merchant transaction as cancellation. The worker reads the posted credit and matches its receipt and amount before adding it to recovered cash. Previously pending demo tickets reconcile on startup.
 
 Aggregate savings replies calculate the posted ticket credit plus one year of verified gym savings in integer cents. The reply identifies the cash and projected components and reports confirmed old-service bills separately at their monthly rate.
+
+The public project page presents an eight-stop interactive tour on terrain rendered from the Saving Board scene. Selecting a landmark moves the explorer and opens its evidence panel. The one-minute film follows the same trail, retaining the original audio and recorded merchant evidence. English captions are included in the downloadable MP4 and web player.

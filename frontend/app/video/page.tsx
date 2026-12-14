@@ -1,21 +1,39 @@
-import type { Metadata } from "next";
+import { Download } from "lucide-react";
 import { showcaseAsset } from "../../lib/showcase-paths";
-import { ShowcaseNav } from "../showcase-nav";
+import { AtlasHeader } from "../project/atlas-header";
 import { DemoPlayer } from "./demo-player";
-import "../pitch/pitch.css";
+import "../project/project.css";
 
 const demoVideo = showcaseAsset("/showcase/recoup-demo.mp4");
-
-export const metadata: Metadata = {
-  title: "Demo Video · Recoup",
-  description: "Watch a one-minute run from WhatsApp through the Saving Board and its sponsor integrations.",
+export const metadata = {
+  title: "The Board Run | Recoup",
+  description:
+    "Follow a one-minute journey from a WhatsApp message to a verified merchant receipt.",
 };
-
 export default function VideoPage() {
   return (
-    <main className="pitch-page">
-      <ShowcaseNav current="/video" download={{ href: demoVideo, label: "MP4", filename: "Recoup - The Saving Board Demo.mp4" }} />
-      <DemoPlayer src={demoVideo} />
+    <main className="map-site">
+      <AtlasHeader />
+      <div className="atlas-body">
+        <section className="atlas-heading">
+          <div>
+            <h1>The Board Run</h1>
+            <p>
+              One minute on the Saving Board, from the first WhatsApp message to
+              the merchant’s receipt.
+            </p>
+          </div>
+          <a
+            className="atlas-action"
+            download="Recoup - The Board Run.mp4"
+            href={demoVideo}
+          >
+            <Download size={17} />
+            Download MP4
+          </a>
+        </section>
+        <DemoPlayer src={demoVideo} />
+      </div>
     </main>
   );
 }
