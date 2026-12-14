@@ -18,7 +18,7 @@ export function ShowcaseTabs({ current }: { current: (typeof showcaseTabs)[numbe
     <nav className="showcase-tabs" aria-label="Showcase Navigation">
       {showcaseTabs.map(({ href, label, icon: Icon }) => (
         <Link className="showcase-tab" key={href} href={href === "/?view=board" ? savingBoardUrl : href} aria-current={current === href ? "page" : undefined}>
-          <Icon size={17} aria-hidden="true" /> {label}
+          <Icon size={17} aria-hidden="true" /> {href === "/?view=board" && process.env.NEXT_PUBLIC_RECOUP_STATIC_SHOWCASE === "1" && !process.env.NEXT_PUBLIC_RECOUP_LIVE_BOARD_URL ? "Project Home" : label}
         </Link>
       ))}
     </nav>

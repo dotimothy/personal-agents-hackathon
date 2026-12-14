@@ -1,0 +1,17 @@
+.recoup-project{--ink:#173e31;--gold:#e2ac3d;box-sizing:border-box;background:#f9f7ee;color:var(--ink);font-family:Roboto,Arial,sans-serif;padding:0 max(5vw,calc((100vw - 1140px)/2));min-height:100vh}
+.recoup-project *{box-sizing:border-box}
+.recoup-project header,.recoup-project footer,.project-links,.recoup-project nav{display:flex;align-items:center;justify-content:space-between;gap:24px}
+.recoup-project header{padding:22px 0;border-bottom:1px solid #c9d2bf}
+.recoup-project a{color:inherit;font-weight:650}.recoup-project a:hover{text-decoration:underline}
+.recoup-project .wordmark{font-size:32px;letter-spacing:-2px;text-decoration:none}.wordmark span{color:#a36b06}
+.project-hero{display:grid;grid-template-columns:1.3fr 1fr;align-items:center;gap:6%;padding:clamp(40px,6vw,88px) 0}
+.project-hero img,.recoup-project figure img{width:100%;height:auto;display:block}.project-hero img{border-radius:50%}
+.recoup-project h1,.recoup-project h2{font-family:Georgia,serif;letter-spacing:-.045em;line-height:1.04;color:var(--ink);margin:0}
+.recoup-project h1{font-size:clamp(50px,6vw,88px)}.recoup-project h2{font-size:clamp(32px,4vw,54px);margin-bottom:24px}
+.recoup-project p{line-height:1.6;margin:10px 0}.project-hero p{font-size:19px;max-width:48ch;margin:22px 0}
+.project-links{justify-content:flex-start;flex-wrap:wrap}.recoup-project .watch{background:var(--ink);color:white;border-radius:7px;padding:13px 20px;text-decoration:none}
+.project-steps,.project-results div{display:grid;grid-template-columns:repeat(3,1fr);gap:32px}
+.project-steps article{border-top:3px solid var(--gold);padding-top:16px}.project-steps h3{font-size:21px;margin:0}
+.recoup-project figure{margin:32px 0 50px}.recoup-project figure img{border-radius:12px;border:1px solid #becab9}.recoup-project figcaption,.recoup-project footer p{font-size:14px;margin-top:8px}
+.project-results div{grid-template-columns:1fr 1fr}.project-results strong{display:block;font-size:38px}.recoup-project footer{border-top:1px solid #c9d2bf;margin-top:40px;padding:26px 0}
+@media(max-width:680px){.recoup-project nav{gap:12px;font-size:13px}.recoup-project header{gap:8px}.project-hero,.project-steps,.project-results div{grid-template-columns:1fr}.project-hero img{width:min(72%,320px);margin:24px auto 0}.project-steps{gap:15px}.recoup-project footer{align-items:flex-start;flex-direction:column}}

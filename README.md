@@ -4,9 +4,13 @@
 
 Recoup is a local financial advocate demo. Its first mission cancels a synthetic $50/month gym membership after approval. A separate browser visit checks the merchant’s saved membership status before Recoup records $600 of estimated annual savings. The dashboard tracks recovered cash separately.
 
+## Authors
+
+Timothy Do and Scarlet Zhan built Recoup for the Personal Agents Hackathon.
+
 ## See The Saving Board In Action
 
-[Open the GitHub Pages showcase](https://timothydo.me/personal-agents-hackathon/) to browse the pitch, sponsor benchmarks, and demo recording. The Saving Board link opens the hosted interactive demo.
+[Visit the Recoup project page](https://timothydo.me/personal-agents-hackathon/) for the project overview, merchant workflow, pitch deck, and demo recording.
 
 <a href="design/showcase/recoup-demo.mp4"><img src="design/showcase/demo-poster.webp" alt="Watch the 60-second Recoup demo" width="480"></a>
 
