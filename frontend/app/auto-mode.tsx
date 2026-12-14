@@ -61,19 +61,28 @@ function SettingSwitch({
   );
 }
 
-function DemoRestart({ session, messaging, reduced }: { session: string; messaging?: boolean; reduced: boolean }) {
+export function DemoRestart({ session, messaging, reduced, compact = false }: {
+  session: string;
+  messaging?: boolean;
+  reduced: boolean;
+  compact?: boolean;
+}) {
   const [local, setLocal] = useState<boolean | null>(null);
   const [confirm, setConfirm] = useState(false);
   const [restarting, setRestarting] = useState(false);
   const [error, setError] = useState("");
+  const titleId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
   const keep = useRef<HTMLButtonElement>(null);
   const start = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     setLocal(["localhost", "127.0.0.1"].includes(window.location.hostname));
   }, []);
   useEffect(() => {
-    if (confirm) keep.current?.focus();
+    if (!confirm) return;
+    if (dialog.current && !dialog.current.open) dialog.current.showModal();
+    keep.current?.focus();
   }, [confirm]);
   useEffect(() => {
     if (error) start.current?.focus();
@@ -100,31 +109,59 @@ function DemoRestart({ session, messaging, reduced }: { session: string; messagi
     setRestarting(false);
   }
 
-  if (local === null) return null;
+  function keepSession() {
+    dialog.current?.close();
+    setConfirm(false);
+    setError("");
+    requestAnimationFrame(() => trigger.current?.focus());
+  }
+
+  if (local === null || (compact && !local)) return null;
+  const confirmation = (
+    <div role="group" aria-label="Confirm Demo Restart">
+      <p>The current session will be archived.{messaging && " Recoup will send the intro to the linked conversation."}</p>
+      <div className="settings-actions">
+        <button type="button" className="quiet" ref={keep} disabled={restarting} onClick={keepSession}>Keep Session</button>
+        <button type="button" className="primary" ref={start} disabled={restarting} onClick={() => void restart()}>
+          {restarting ? "Restarting Demo…" : "Start Fresh Demo"}
+        </button>
+      </div>
+      {error && <p role="alert">{error}</p>}
+    </div>
+  );
+  const splash = restarting && <DemoSplash reduced={reduced} restarting />;
+
+  if (compact) return (
+    <>
+      <button type="button" className="quiet map-demo-restart" ref={trigger} aria-label="Restart Demo"
+        aria-haspopup="dialog" title="Restart Demo" onClick={() => setConfirm(true)}>
+        <RotateCcw size={16} aria-hidden="true" />
+        <span className="map-restart-label">Restart Demo</span>
+        <span className="map-restart-short">Restart</span>
+      </button>
+      {confirm && <dialog className="demo-restart-dialog" ref={dialog} aria-labelledby={titleId} onCancel={(event) => {
+        event.preventDefault();
+        if (!restarting) keepSession();
+      }}>
+        <div className="modal-inner">
+          <h2 id={titleId}>Restart Demo?</h2>
+          {confirmation}
+        </div>
+      </dialog>}
+      {splash}
+    </>
+  );
   return (
-    <section className="panel settings-card demo-session-controls" aria-labelledby="settings-demo-restart">
+    <section className="panel settings-card demo-session-controls" aria-labelledby={titleId}>
       <div className="settings-heading">
         <RotateCcw size={19} aria-hidden="true" />
-        <h2 id="settings-demo-restart">Demo Session</h2>
+        <h2 id={titleId}>Demo Session</h2>
       </div>
       <p>{local ? "Reset chat context, demo merchants, and savings." : "Restart Demo is available in Settings on the computer hosting the demo."}</p>
       {!local && <a className="quiet" href="http://127.0.0.1:3000/?view=settings">Open Local Settings</a>}
       {local && !confirm && <button type="button" className="quiet" ref={trigger} onClick={() => setConfirm(true)}>Restart Demo</button>}
-      {confirm && <div role="group" aria-label="Confirm Demo Restart">
-        <p>The current session will be archived.{messaging && " Recoup will send the intro to the linked conversation."}</p>
-        <div className="settings-actions">
-          <button type="button" className="quiet" ref={keep} disabled={restarting} onClick={() => {
-            setConfirm(false);
-            setError("");
-            requestAnimationFrame(() => trigger.current?.focus());
-          }}>Keep Session</button>
-          <button type="button" className="primary" ref={start} disabled={restarting} onClick={() => void restart()}>
-            {restarting ? "Restarting Demo…" : "Start Fresh Demo"}
-          </button>
-        </div>
-      </div>}
-      {restarting && <DemoSplash reduced={reduced} restarting />}
-      {error && <p role="alert">{error}</p>}
+      {confirm && confirmation}
+      {splash}
     </section>
   );
 }

@@ -41,10 +41,15 @@
   text-decoration: none;
 }
 
-.demo-session-controls p {
+.demo-session-controls p,
+.demo-restart-dialog p {
   color: var(--muted);
   font-size: 14px;
   margin: 12px 0 10px;
+}
+
+.demo-restart-dialog .settings-actions {
+  flex-wrap: wrap;
 }
 
 .settings-status {

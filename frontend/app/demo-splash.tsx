@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef } from "react";
+import { recoupSlogan } from "../lib/brand";
 
 export function DemoSplash({ reduced, restarting = false }: { reduced: boolean; restarting?: boolean }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -53,7 +54,10 @@ export function DemoSplash({ reduced, restarting = false }: { reduced: boolean; 
       </div>
       <strong>Recoup.</strong>
       {restarting ? <p className="splash-restart-status" role="status">Restarting Demo…</p>
-        : <button type="button" className="primary" onClick={dismiss}>Enter Saving Board</button>}
+        : <>
+          <p className="splash-slogan">{recoupSlogan}</p>
+          <button type="button" className="primary" onClick={dismiss}>Enter Saving Board</button>
+        </>}
     </dialog>
   );
 }

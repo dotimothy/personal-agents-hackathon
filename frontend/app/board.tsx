@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { DemoRestart } from "./auto-mode";
 import { channelName, MessageFeed } from "./request-activity";
 import { BrowserViewer } from "./browser-viewer";
 import { BoardTerrain } from "./board-terrain";
 import { MerchantView } from "./merchant-view";
+import { ShowcaseTabs } from "./showcase-nav";
 import { SavingsActivity, sponsors, labels } from "./savings-activity";
 import { moveStages } from "../lib/move-state";
 import { cancellationPieces } from "../lib/board-pieces";
@@ -19,6 +21,7 @@ import {
   Gift,
   House,
   Landmark,
+  ListChecks,
   Receipt,
   RotateCcw,
   ShoppingBag,
@@ -250,54 +253,64 @@ export function Board({ mission, data, disabled, offline, start, reduced, select
         <span>{entry.content}</span><small aria-live="polite">{activeLabel}</small>
       </button>}
       {!expanded && <MessageFeed detail={record} entries={entries} selected={pinned} choose={setPinned} />}
-      <div className="board-flow">
-        <div role="status" aria-atomic="true"><small className="board-status-mode">{statusMode}</small><b>{activeLabel}</b><p>{incoming || answered ? entry?.content : moveStage ? moveStage[2] : followMerchant ? speech : state.detail}</p></div>
-        <button className="primary" disabled={disabled || starting || Boolean(run && !run.finished_at)} onClick={async () => {
-          clearVisit();
-          setPinned(null);
-          setStarting(true);
-          try { await start(); } finally { setStarting(false); }
-        }}>{starting ? "Starting Scan" : run && !run.finished_at ? "Scan In Progress" : "Save Money"}</button>
-        {expanded && <button type="button" className="quiet map-chat" aria-label="Message Recoup" title="Message Recoup" onClick={() => { clearVisit(); openChat(); }}><MessageCircle size={18} /></button>}
-        {expanded && <button type="button" ref={drawerButton} className="quiet map-run-toggle"
-          aria-expanded={detailsOpen} aria-controls="map-run-details"
-          onClick={() => { clearVisit(); drawerAnchor.current = drawerButton.current; setDetailsOpen(!detailsOpen); }}>Run Details</button>}
-        <button className="quiet board-expand" aria-pressed={expanded} onClick={() => { clearVisit(); setDetailsOpen(false); setExpanded(!expanded); }}>
-          {expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}{expanded ? "Exit Full Screen" : "Full Screen"}
-        </button>
+      <div className="board-dock">
+        {expanded && <ShowcaseTabs current="/?view=board" />}
+        <div className="board-flow">
+          <div role="status" aria-atomic="true"><small className="board-status-mode">{statusMode}</small><b>{activeLabel}</b><p>{incoming || answered ? entry?.content : moveStage ? moveStage[2] : followMerchant ? speech : state.detail}</p></div>
+          <button className="primary" disabled={disabled || starting || Boolean(run && !run.finished_at)} onClick={async () => {
+            clearVisit();
+            setPinned(null);
+            setStarting(true);
+            try { await start(); } finally { setStarting(false); }
+          }}>{starting ? "Starting Scan" : run && !run.finished_at ? "Scan In Progress" : "Save Money"}</button>
+          {expanded && <button type="button" className="quiet map-chat" aria-label="Message Recoup" title="Message Recoup" onClick={() => { clearVisit(); openChat(); }}><MessageCircle size={18} /></button>}
+          {expanded && <button type="button" ref={drawerButton} className="quiet map-run-toggle"
+            aria-expanded={detailsOpen} aria-controls="map-run-details" aria-label="Run Details" title="Run Details"
+            onClick={() => { clearVisit(); drawerAnchor.current = drawerButton.current; setDetailsOpen(!detailsOpen); }}>
+            <ListChecks size={17} aria-hidden="true" /><span>Run Details</span>
+          </button>}
+          {expanded && data?.demo_session && <DemoRestart compact session={data.demo_session} messaging={data.photon_enabled} reduced={reduced} />}
+          <button className="quiet board-expand" aria-pressed={expanded} aria-label={expanded ? "Exit Full Screen" : "Full Screen"}
+            title={expanded ? "Exit Full Screen" : "Full Screen"} onClick={() => { clearVisit(); setDetailsOpen(false); setExpanded(!expanded); }}>
+            {expanded ? <Minimize2 size={16} aria-hidden="true" /> : <Maximize2 size={16} aria-hidden="true" />}
+            <span>{expanded ? "Exit Full Screen" : "Full Screen"}</span>
+          </button>
+        </div>
       </div>
       <div className="board-layout">
         <div className="frame"><div className="board"><div className="meadow">
-          <BoardTerrain speech={speech} pieces={pieces} inventoryReady={replay ? Boolean(record) : Boolean(data)} landmarks={landmarks}
-            point={[explorerPoint[0] + 2, explorerPoint[1] + 6]} mobilePoint={[explorerPoint[2] + 4, explorerPoint[3] + 5]}
-            reduced={reduced} visit={walking ? visit.id : null} onArrival={finishVisit} />
-          <svg className="map-paths" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-            {[0, 2].map(offset => <g key={offset} className={offset ? "phone-path" : "wide-path"}>
-              <polygon points={spaces.map(s => s.point.slice(offset,offset+2).join(",")).join(" ")} />
-              <polyline points={stops.map(p => p.slice(offset,offset+2).join(",")).join(" ")} />
-            </g>)}
-          </svg>
-          {spaces.map(space => {
-            const { name, icon: Icon, point } = space;
-            const offer = name === "Opportunity Hub" && Boolean(run);
-            return <button key={name} className="map-place" style={position(point)}
-            data-piece={pieces.find(piece => piece.category === name)?.phase}
-            data-walking={walking && (visit.target.kind === "place" ? visit.target.place === space : visit.target.kind === "offer" && offer)}
-            aria-label={name} aria-current={name === location ? "location" : undefined}
-            aria-haspopup={offer ? undefined : "dialog"} aria-controls={offer ? "map-run-details" : undefined}
-            onClick={event => walkTo(offer ? { kind: "offer" } : { kind: "place", place: space }, point, event.currentTarget)}>
-            <Icon size={20} aria-hidden="true"/><span>{name}</span>
-            {name === "Opportunity Hub" && Boolean(run?.finished_at && run.savings_cents) && <small className="map-offer-badge">View Offer</small>}
-          </button>;
-          })}
-          {sponsors.map(({ name, icon: Icon }, i) => {
-            const step = !moveStage && run?.steps.find(item => item.sponsor === name);
-            return <button className="map-stop" data-live={liveSponsor ? name === liveSponsor : step && step.status === "running"} key={name} style={position(stops[i])} aria-pressed={selected === name}
-              data-walking={walking && visit.target.kind === "sponsor" && visit.target.name === name}
-              aria-label={name + " · " + (step ? labels[step.status] : "Ready")} aria-controls="map-run-details"
-              onClick={event => walkTo({ kind: "sponsor", name }, stops[i], event.currentTarget)}>
-              <Icon size={16} aria-hidden="true"/><span>{name}</span></button>;
-          })}
+          <div className="map-content">
+            <BoardTerrain speech={speech} pieces={pieces} inventoryReady={replay ? Boolean(record) : Boolean(data)} landmarks={landmarks}
+              point={[explorerPoint[0] + 2, explorerPoint[1] + 6]} mobilePoint={[explorerPoint[2] + 4, explorerPoint[3] + 5]}
+              reduced={reduced} visit={walking ? visit.id : null} onArrival={finishVisit} />
+            <svg className="map-paths" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+              {[0, 2].map(offset => <g key={offset} className={offset ? "phone-path" : "wide-path"}>
+                <polygon points={spaces.map(s => s.point.slice(offset,offset+2).join(",")).join(" ")} />
+                <polyline points={stops.map(p => p.slice(offset,offset+2).join(",")).join(" ")} />
+              </g>)}
+            </svg>
+            {spaces.map(space => {
+              const { name, icon: Icon, point } = space;
+              const offer = name === "Opportunity Hub" && Boolean(run);
+              return <button key={name} className="map-place" style={position(point)}
+              data-piece={pieces.find(piece => piece.category === name)?.phase}
+              data-walking={walking && (visit.target.kind === "place" ? visit.target.place === space : visit.target.kind === "offer" && offer)}
+              aria-label={name} aria-current={name === location ? "location" : undefined}
+              aria-haspopup={offer ? undefined : "dialog"} aria-controls={offer ? "map-run-details" : undefined}
+              onClick={event => walkTo(offer ? { kind: "offer" } : { kind: "place", place: space }, point, event.currentTarget)}>
+              <Icon size={20} aria-hidden="true"/><span>{name}</span>
+              {name === "Opportunity Hub" && Boolean(run?.finished_at && run.savings_cents) && <small className="map-offer-badge">View Offer</small>}
+            </button>;
+            })}
+            {sponsors.map(({ name, icon: Icon }, i) => {
+              const step = !moveStage && run?.steps.find(item => item.sponsor === name);
+              return <button className="map-stop" data-live={liveSponsor ? name === liveSponsor : step && step.status === "running"} key={name} style={position(stops[i])} aria-pressed={selected === name}
+                data-walking={walking && visit.target.kind === "sponsor" && visit.target.name === name}
+                aria-label={name + " · " + (step ? labels[step.status] : "Ready")} aria-controls="map-run-details"
+                onClick={event => walkTo({ kind: "sponsor", name }, stops[i], event.currentTarget)}>
+                <Icon size={16} aria-hidden="true"/><span>{name}</span></button>;
+            })}
+          </div>
         </div></div></div>
         <aside id="map-run-details" className="map-inspector" aria-label="Run Details" data-overlay={detailsOpen}
           hidden={expanded && !detailsOpen}>
@@ -329,6 +342,7 @@ export function Board({ mission, data, disabled, offline, start, reduced, select
       </details>}
         </aside>
       </div>
+      {!expanded && <ShowcaseTabs current="/?view=board" />}
       <dialog className="map-place-dialog" ref={placeDialog} aria-labelledby="map-place-title" onClose={() => {
         visit?.anchor.focus({ preventScroll: true });
         clearVisit();

@@ -1,6 +1,20 @@
 # Recoup
 
+![Recoup’s Saving Board with a 3D map of merchant landmarks and sponsor stops](design/showcase/saving-board.webp)
+
 Recoup is a local financial advocate demo. Its first mission cancels a synthetic $50/month gym membership after approval. A separate browser visit checks the merchant’s saved membership status before Recoup records $600 of estimated annual savings. The dashboard tracks recovered cash separately.
+
+## See The Saving Board In Action
+
+<a href="design/showcase/recoup-demo.mp4"><img src="design/showcase/demo-poster.webp" alt="Watch the 60-second Recoup demo" width="480"></a>
+
+[Watch the 60-Second Demo](design/showcase/recoup-demo.mp4) · [Download the Interactive Slide Deck](design/showcase/recoup-saving-board.pptx)
+
+Follow a WhatsApp request through Photon, OpenAI, smol Machines, Notte, and TraceRoot. The demo shows a verified gym cancellation and a comparable internet offer using a synthetic account.
+
+At the bottom of the Saving Board, select **Pitch Deck** to browse the slides and choose a stop on the Sponsor Map. Select **Demo Video** to watch the one-minute walkthrough and jump to the WhatsApp exchange, sponsor workflow, or savings results.
+
+<img src="design/showcase/whatsapp-exchange.webp" alt="Recorded WhatsApp exchange. You wrote ‘Save me money’. Recoup replied ‘Demo Internet offers the same service for $69.99/month. Switching could save $240.00 a year.’" width="480">
 
 ## Run Locally
 
@@ -8,12 +22,12 @@ Install [uv](https://docs.astral.sh/uv/) and Node.js 22 or newer with npm. On Li
 
 ```sh
 ./setup.sh --offline
-./run.sh --offline
+./run.sh --demo --offline
 ```
 
 Setup needs internet access on first use to provision Python 3.12, locked Python and JavaScript dependencies, and a headless Chromium browser. The demo runs locally after setup and requires no API keys. Open http://127.0.0.1:3000 and review the gym mission’s terms before approving. Ctrl+C stops the services.
 
-The launcher uses three loopback ports. Set `RECOUP_WEB_PORT`, `RECOUP_API_PORT`, and `RECOUP_MERCHANT_PORT` to override 3000, 8000, and 8001. SQLite data and service logs persist in `.recoup/`. To try a fresh simulation, set `RECOUP_DATA_DIR` to a new empty directory when launching.
+The launcher uses three loopback ports. Set `RECOUP_WEB_PORT`, `RECOUP_API_PORT`, and `RECOUP_MERCHANT_PORT` to override 3000, 8000, and 8001. Each `--demo` launch creates separate app and merchant databases under `.recoup/demos/` and starts with zero cash recovered, estimated annual savings, and pending opportunities. The demo ledger is available to view while Recoup waits for a savings request. Launch without `--demo` to use the regular persistent workspace, or set `RECOUP_DATA_DIR` to a previous session directory to resume it.
 
 For a clean messaging demo, run `./demo.sh` or `./run.sh --demo --photon --providers`. Both send the opening transaction list to the linked conversation. Reply **“save me money”** to start the run. **Restart Demo** on the host dashboard opens a fresh session and sends a new invitation. In an offline demo, the introduction appears in **Message Recoup**.
 

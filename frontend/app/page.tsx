@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
@@ -32,6 +33,7 @@ import { Transactions } from "./transactions";
 import { Inbox } from "./inbox";
 import { MyCards } from "./my-cards";
 import { DemoSplash } from "./demo-splash";
+import { showcaseLinks } from "./showcase-nav";
 import "./saving-board.css";
 import type { Transaction } from "../lib/contracts";
 import { Board } from "./board";
@@ -433,6 +435,12 @@ export default function Page() {
               <span className="rail-label">{name}</span>
             </button>
           ))}
+          {showcaseLinks.map(({ href, label, icon: Icon }) => (
+            <Link className="navigation-link" key={href} href={href} aria-label={label}>
+              <Icon size={18} aria-hidden="true" />
+              <span className="rail-label">{label}</span>
+            </Link>
+          ))}
         </nav>
         <div className="rail-foot">
           <span className="profile">
@@ -732,6 +740,13 @@ export default function Page() {
                   {name}
                   <ChevronRight size={17} aria-hidden="true" />
                 </button>
+              ))}
+              {showcaseLinks.map(({ href, label, icon: Icon }) => (
+                <Link className="navigation-link" key={href} href={href}>
+                  <Icon size={21} aria-hidden="true" />
+                  {label}
+                  <ChevronRight size={17} aria-hidden="true" />
+                </Link>
               ))}
             </nav>
           ) : dialog === "Mission Evidence" ? (

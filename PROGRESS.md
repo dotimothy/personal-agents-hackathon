@@ -117,6 +117,14 @@ The Saving Board shows each authenticated incoming message at receipt, then trac
 
 Select a sponsor or destination on the map to send the explorer there. At arrival, the sponsor drawer shows the selected provider’s evidence, or a destination opens a preview with a link to its full view. Reduce Motion opens the details immediately. TraceRoot diagnostics show measured step times, retries and the slowest measured operation, with a previous comparable duration when available. Detailed provider evidence is captured for new runs. Replayed messages from earlier databases retain the original channel and available workflow history.
 
+### Web Pitch Deck
+
+The **Saving Board**, **Pitch Deck**, and **Demo Video** tabs sit above the bottom controls in full-screen map view and below the map in the regular board layout. The eight-slide deck has a clickable Sponsor Map, shareable slide links, keyboard and swipe controls, and a full-screen mode in supporting browsers. Its benchmark slide reports measured sponsor activity from eight synthetic WhatsApp savings scans. Slide transitions follow the dashboard’s Reduce Motion preference and the device setting. The artwork and PowerPoint are bundled for offline use.
+
+The separate **Demo Video** tab plays the one-minute showcase using the bundled MP4. The video offers chapter shortcuts for the WhatsApp exchange, sponsor workflow, and savings results.
+
+The bottom controls on the full-screen Saving Board include **Restart Demo** when a fresh demo is open on the host computer. Confirm with **Start Fresh Demo** to archive the current session and open a fresh one.
+
 Fresh demo launches and dashboard restarts initialize the opening transaction list once per session. Photon uses the linked conversation and offline mode uses dashboard chat. The board animates the waiting explorer, respects Reduce Motion, and refreshes live activity if a proxy buffers the event stream. Each new session uses the current production dashboard build.
 
 Linked WhatsApp demos reconcile recent inbound messages with Photon’s authenticated history when webhooks arrive late. Direct requests such as **Cancel my internet** and **Cancel my electricity** scan the ledger, submit only the named service end orders, and report the independently verified merchant receipt. The demo records the old bill as estimated monthly cost avoided. A same-address plan switch is a separate, unsupported action.
