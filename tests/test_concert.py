@@ -23,9 +23,9 @@ def test_concert_cancellation(portal, monkeypatch, tmp_path, refundable):
             row = db.execute("SELECT * FROM concert_cancellations").fetchone()
             assert row["state"] == ("cancelled" if refundable else "paused")
             assert bool(row["receipt"]) == refundable
-            assert store.dashboard(db)["verified_recovery_cents"] == 0
+            assert store.dashboard(db)["verified_recovery_cents"] == (12500 if refundable else 0)
             if refundable:
-                assert "$125.00 refund pending" in concert.status(db)
+                assert "$125.00 demo refund posted" in concert.status(db)
                 db.execute("UPDATE concert_cancellations SET state='verifying', receipt=NULL")
         with sqlite3.connect(merchant) as db:
             assert db.execute("SELECT status FROM concert_order").fetchone()[0] == ("cancelled" if refundable else "valid")
@@ -65,3 +65,28 @@ def test_named_attendance_statement_and_legacy_queue(tmp_path, monkeypatch):
             assert db.execute("SELECT state FROM concert_cancellations").fetchone()[0] == "queued"
         conversation.respond(db,"I can't go to the John Summit concert anymore.")
         assert db.execute("SELECT state FROM concert_cancellations").fetchone()[0] == "requested"
+
+
+def test_existing_pending_ticket_credit_reconciles_once(portal, tmp_path, monkeypatch):
+    from mock_merchants import ticket
+
+    monkeypatch.setenv("RECOUP_DB_PATH", str(tmp_path / "pending.db"))
+    store.initialize()
+    with portal() as merchant:
+        with sqlite3.connect(merchant) as db:
+            db.execute("UPDATE concert_order SET status='cancelled',receipt='existing-receipt'")
+        with store.database(write=True) as db:
+            db.execute("INSERT INTO concert_cancellations VALUES(?,NULL,12500,'cancelled','existing-receipt')",
+                       (concert.SOURCE,))
+        concert.tick()
+        with store.database() as db:
+            assert store.dashboard(db)["verified_recovery_cents"] == 0
+        with sqlite3.connect(merchant) as db:
+            ticket.initialize(db)
+            ticket.initialize(db)
+            assert db.execute("SELECT COUNT(*) FROM concert_credits").fetchone()[0] == 1
+        concert.tick()
+        concert.tick()
+        with store.database() as db:
+            assert store.dashboard(db)["verified_recovery_cents"] == 12500
+            assert db.execute("SELECT COUNT(*) FROM events WHERE type='ticket.refunded'").fetchone()[0] == 1

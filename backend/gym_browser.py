@@ -261,11 +261,13 @@ def cancel_concert_ticket(paid_cents):
             raise TermsChanged("Ticket cancellation was not accepted.")
 
 
-def verified_concert_ticket(paid_cents):
+def verified_concert_ticket(paid_cents, *, posted=False):
     with merchant_page("/ticket/order") as page:
         record = page.locator("#ticket-order")
         expected = {"source": "demo_john_summit", "status": "cancelled", "fee": "0",
                     "price": str(paid_cents), "refund": str(paid_cents)}
+        if posted:
+            expected["credit-cents"] = str(paid_cents)
         if all(record.get_attribute("data-" + k) == v for k,v in expected.items()):
             return record.get_attribute("data-receipt") or None
         return None

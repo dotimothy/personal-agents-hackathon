@@ -233,6 +233,7 @@ def dashboard(db):
     if event_row:
         missions.append(card_quotes.mission(event_row, USER))
         potential = json.loads(event_row["payload"])["potential_rewards_cents"]
-    return dict(verified_recovery_cents=0, estimated_annual_savings_cents=total,
+    cash = db.execute("SELECT COALESCE(SUM(amount_cents),0) FROM ticket_refunds").fetchone()[0]
+    return dict(verified_recovery_cents=cash, estimated_annual_savings_cents=total,
                 pending_opportunities=int(item["status"] not in {"waiting", "completed", "rejected"}), missions=missions,
                 potential_rewards_cents=potential, **rewards.totals(db, USER))

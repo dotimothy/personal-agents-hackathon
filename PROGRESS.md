@@ -120,3 +120,5 @@ Select a sponsor or destination on the map to send the explorer there. At arriva
 Fresh demo launches and dashboard restarts initialize the opening transaction list once per session. Photon uses the linked conversation and offline mode uses dashboard chat. The board animates the waiting explorer, respects Reduce Motion, and refreshes live activity if a proxy buffers the event stream. Each new session uses the current production dashboard build.
 
 Linked WhatsApp demos reconcile recent inbound messages with Photon’s authenticated history when webhooks arrive late. Direct requests such as **Cancel my internet** and **Cancel my electricity** scan the ledger, submit only the named service end orders, and report the independently verified merchant receipt. The demo records the old bill as estimated monthly cost avoided. A same-address plan switch is a separate, unsupported action.
+
+Nightline Tickets posts an eligible John Summit refund in the same merchant transaction as cancellation. The worker reads the posted credit and matches its receipt and amount before adding it to recovered cash. Previously pending demo tickets reconcile on startup.

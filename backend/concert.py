@@ -42,6 +42,8 @@ def reply(db, content, binding, request_id):
 
 
 def initialize(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS ticket_refunds (
+        source_id TEXT PRIMARY KEY, receipt TEXT NOT NULL UNIQUE, amount_cents INTEGER NOT NULL)""")
     db.execute("""CREATE TABLE IF NOT EXISTS concert_cancellations (
         source_id TEXT PRIMARY KEY, binding TEXT, price_cents INTEGER NOT NULL,
         state TEXT NOT NULL, receipt TEXT)""")
@@ -57,6 +59,8 @@ def status(db):
     if row is None or row["state"] == "queued":
         return "Your John Summit ticket is booked."
     if row["state"] == "cancelled":
+        if db.execute("SELECT 1 FROM ticket_refunds WHERE source_id=? AND receipt=?", (SOURCE,row["receipt"])).fetchone():
+            return f"John Summit ticket cancelled. Your ${row['price_cents'] / 100:,.2f} demo refund posted to the original payment method."
         return f"John Summit ticket cancelled. ${row['price_cents'] / 100:,.2f} refund pending."
     if row["state"] == "paused":
         return "Ticket cancellation unconfirmed. $0 refunded."
@@ -84,7 +88,7 @@ def tick():
         except BlockingIOError:
             return
         with store.database(write=True) as db:
-            row = db.execute("SELECT * FROM concert_cancellations WHERE state IN ('requested','verifying')").fetchone()
+            row = db.execute("SELECT * FROM concert_cancellations WHERE state IN ('requested','verifying') OR (state='cancelled' AND source_id NOT IN (SELECT source_id FROM ticket_refunds))").fetchone()
             if not row:
                 return
             submit = row["state"] == "requested"
@@ -96,16 +100,22 @@ def tick():
                 gym_browser.cancel_concert_ticket(row["price_cents"])
             except Exception:
                 pass  # Submission can commit before a browser connection is lost.
-        receipt = gym_browser.verified_concert_ticket(row["price_cents"])
+        credit = gym_browser.verified_concert_ticket(row["price_cents"], posted=True)
+        if row["state"] == "cancelled" and (not credit or credit != row["receipt"]):
+            return
+        receipt = credit or gym_browser.verified_concert_ticket(row["price_cents"])
         with store.database(write=True) as db:
             state = "cancelled" if receipt else "paused"
             db.execute("UPDATE concert_cancellations SET state=?,receipt=? WHERE source_id=?", (state,receipt,SOURCE))
             store.event(db,"ticket."+state,{"source_id":SOURCE,"merchant_receipt":receipt})
+            if credit:
+                db.execute("INSERT OR IGNORE INTO ticket_refunds VALUES(?,?,?)", (SOURCE,credit,row["price_cents"]))
+                store.event(db,"ticket.refunded",{"source_id":SOURCE,"merchant_receipt":credit,"amount_cents":row["price_cents"]})
             mid = store.message(db,"assistant",status(db))
             store.event(db,"message.created",{"message_id":mid,"channel":"photon" if row["binding"] else "web"})
             if row["binding"]:
                 from backend.integrations import photon_gateway
                 photon_gateway.initialize(db)
-                key = "ticket:" + SOURCE
+                key = ("ticket-refund:" if credit else "ticket:") + SOURCE
                 db.execute("INSERT OR IGNORE INTO photon_replies(binding,event_id,message_id,reply_id) VALUES(?,?,?,?)",
                            (row["binding"],key,key,mid))
