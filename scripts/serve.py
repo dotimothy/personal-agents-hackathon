@@ -65,7 +65,8 @@ def demo_frontend(source, directory):
     # A host restart may reuse the database after a newer dashboard is built.
     version = hashlib.sha256(build_id.encode()).hexdigest()[:16]
     destination = directory / ("frontend-" + version)
-    if (destination / ".next" / "BUILD_ID").is_file():
+    manifest = Path(".next/server/preview-props.json")
+    if (destination / manifest).is_file() and (destination / ".next/BUILD_ID").is_file():
         return destination
     with TemporaryDirectory(prefix=".frontend-", dir=directory) as temp:
         staged = Path(temp) / "frontend"
@@ -76,8 +77,11 @@ def demo_frontend(source, directory):
         for name in ("next.config.mjs", "package.json"):
             shutil.copyfile(source / name, staged / name)
         (staged / "node_modules").symlink_to((source / "node_modules").resolve(), target_is_directory=True)
-        if (source / ".next" / "BUILD_ID").read_text() != build_id:
+        if not (staged / manifest).is_file() or (source / ".next" / "BUILD_ID").read_text() != build_id:
             raise RuntimeError("The dashboard build changed during setup. Restart the demo after the build finishes.")
+        if destination.exists():
+            # Preserve an incomplete snapshot if a previous copy overlapped a build.
+            destination.rename(directory / (destination.name + "-incomplete-" + str(time.time_ns())))
         staged.replace(destination)
     return destination
 

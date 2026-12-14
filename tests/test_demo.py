@@ -173,6 +173,28 @@ def test_fresh_demo_uses_separate_databases(tmp_path, monkeypatch):
     assert existing.read_text() == "previous demo"
 
 
+def test_incomplete_dashboard_build_can_recover_on_restart(tmp_path):
+    from scripts.serve import demo_frontend
+
+    source = tmp_path / "source"
+    session = tmp_path / "session"
+    session.mkdir()
+    (source / ".next/server").mkdir(parents=True)
+    (source / ".next/BUILD_ID").write_text("first")
+    (source / "public").mkdir()
+    for filename in ("package.json", "next.config.mjs"):
+        (source / filename).touch()
+    with pytest.raises(RuntimeError, match="build"):
+        demo_frontend(source, session)
+    manifest = ".next/server/preview-props.json"
+    (source / manifest).write_text("{}")
+    first = demo_frontend(source, session)
+    (first / manifest).unlink()
+    assert (demo_frontend(source, session) / manifest).is_file()
+    (source / ".next/BUILD_ID").write_text("next")
+    assert demo_frontend(source, session) != first
+
+
 def test_dashboard_restart_signals_the_demo_launcher(tmp_path, monkeypatch):
     from backend import api
 
