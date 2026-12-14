@@ -12,7 +12,7 @@ from datetime import datetime
 from fastapi import FastAPI, HTTPException, Request
 
 from backend import board_log, conversation, store
-from backend.integrations import photon_config, photon_protocol
+from backend.integrations import photon_config, photon_history, photon_protocol
 
 log = logging.getLogger(__name__)
 
@@ -151,11 +151,14 @@ async def lifespan(app):
     app.state.config = config
     stop = asyncio.Event()
     task = asyncio.create_task(dispatch(config, stop))
+    tasks = [task]
+    if app.state.demo_started_at and os.environ.get("RECOUP_PHOTON_SYNC_HISTORY") == "1":
+        tasks.append(asyncio.create_task(photon_history.follow(config, stop, app.state.demo_started_at, receive)))
     try:
         yield
     finally:
         stop.set()
-        await task
+        await asyncio.gather(*tasks)
 
 
 # Only this small application is intended as the target of a public HTTPS webhook.

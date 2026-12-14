@@ -129,7 +129,8 @@ def serve():
         raise RuntimeError("Frontend build missing. Run ./setup.sh --offline.")
     env = dict(os.environ, NEXT_TELEMETRY_DISABLED="1", RECOUP_API_PORT=api_port,
                RECOUP_MERCHANT_PORT=merchant_port, RECOUP_WEB_PORT=web_port, RECOUP_PHOTON_ENABLED="1" if args.photon else "0")
-    env.update(RECOUP_OPENAI_ENABLED="1" if args.photon or args.providers else "0",
+    env.update(RECOUP_PHOTON_SYNC_HISTORY="1" if args.photon else "0",
+               RECOUP_OPENAI_ENABLED="1" if args.photon or args.providers else "0",
                RECOUP_PROVIDERS="1" if args.providers else "0", RECOUP_PHOTON_BINDING=binding)
     env.setdefault("RECOUP_DB_PATH", str(directory / "recoup.sqlite3"))
     env.setdefault("RECOUP_MERCHANT_DB_PATH", str(directory / "merchant.sqlite3"))

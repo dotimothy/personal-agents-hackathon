@@ -50,12 +50,27 @@ def parse_event(raw: bytes, headers: Mapping[str, str], config, *, not_before: d
         raise ValueError("Invalid Photon event ID.")
     data = _object(event.get("data"))
     message = _object(data.get("object"))
-    if data.get("projectId") != config.project_id or message.get("projectId") != config.project_id:
+    if data.get("projectId") != config.project_id:
+        raise PermissionError("This project is outside the configured conversation.")
+    if event.get("source") != str(message.get("platform")) + ".photon":
+        return None
+    normalized = inbound_message(message, config, not_before=not_before, fallback_time=event.get("timestamp"))
+    if normalized is None:
+        return None
+    if not include_platform:
+        normalized.pop("platform")
+    return {"event_id": event_id, **normalized}
+
+
+def inbound_message(message, config, *, not_before=None, fallback_time=None):
+    """Validate a message from a verified webhook or the authenticated Photon API."""
+    message = _object(message)
+    if message.get("projectId") != config.project_id:
         raise PermissionError("This project is outside the configured conversation.")
     platform = message.get("platform")
     if not isinstance(platform, str) or not platform:
         raise ValueError("Missing Photon message platform.")
-    if platform not in TEXT_PLATFORMS or event.get("source") != platform + ".photon":
+    if platform not in TEXT_PLATFORMS:
         return None
     if message.get("status") != "received" or message.get("deletedAt") is not None:
         return None
@@ -85,7 +100,7 @@ def parse_event(raw: bytes, headers: Mapping[str, str], config, *, not_before: d
     if not _valid_id(message_id, "msg") or not isinstance(text, str) or not text.strip() or len(text) > 2000:
         raise ValueError("Invalid message ID or text length.")
     if not_before is not None:
-        created_at = message.get("createdAt") or event.get("timestamp")
+        created_at = message.get("createdAt") or fallback_time
         if not isinstance(created_at, str):
             raise ValueError("Missing Photon message timestamp.")
         created = datetime.fromisoformat(created_at)
@@ -93,7 +108,7 @@ def parse_event(raw: bytes, headers: Mapping[str, str], config, *, not_before: d
             raise ValueError("Missing timezone on Photon message timestamp.")
         if created < not_before:
             return None
-    return {"event_id": event_id, "message_id": message_id, "content": text, **({"platform": platform} if include_platform else {})}
+    return {"message_id": message_id, "content": text, "platform": platform}
 
 
 class SendError(RuntimeError):

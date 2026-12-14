@@ -498,3 +498,39 @@ def test_requested_scan_milestones(tmp_path, monkeypatch, platform):
         assert "scan is complete" in sent[2] and "$240.00" in sent[2]
     else:
         assert len(sent) == 1
+
+
+def test_named_internet_cancellation_without_move_or_replacement(portal, tmp_path, monkeypatch):
+    from backend import moving
+    from backend.integrations.openai_chat import ChatRoute
+    monkeypatch.setenv("RECOUP_DB_PATH", str(tmp_path / "named.db"))
+    monkeypatch.setenv("RECOUP_PROVIDERS", "0")
+    monkeypatch.setenv("RECOUP_DEMO_AUTO_APPROVE", "1")
+    store.initialize()
+    def say(text, intent="conversation"):
+        route = ChatRoute(intent=intent, purchase=None, reply="I can look up your bills.")
+        with store.database(write=True) as db:
+            return conversation.respond(db, text, route=route)["content"]
+    with portal() as merchant:
+        assert "switch" in say("Switch my internet", "move_enrollment")
+        say("What would it cost to cancel my internet?", "moving")
+        with store.database() as db:
+            assert moving.latest(db) is None
+        assert "check your bills" in say("Cancel my internet")
+        assert "already checking" in say("Can you cancel my internet?")
+        moving.tick()
+        moving.tick()
+        with store.database() as db:
+            plan = moving.latest(db)
+            assert plan["status"] == "old_cancelled" and plan["city"] is None
+            assert plan["estimated_old_monthly_avoided_cents"] == 8999
+            assert [service["kind"] for service in plan["services"]] == ["internet"]
+        assert "already confirmed" in say("Cancel my internet")
+        import sqlite3
+        with sqlite3.connect(merchant) as db:
+            assert db.execute("SELECT service,action FROM move_changes").fetchall() == [("internet","end")]
+        say("Cancel my electricity")
+        moving.tick()
+        moving.tick()
+        with sqlite3.connect(merchant) as db:
+            assert sorted(db.execute("SELECT service,action FROM move_changes")) == [("electricity","end"),("internet","end")]

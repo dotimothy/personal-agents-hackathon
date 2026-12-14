@@ -123,3 +123,25 @@ def test_phone_approval_completes_a_controlled_gym_cancellation(database, monkey
         totals = api.get("/dashboard").json()
         assert totals["estimated_annual_savings_cents"] == 60000
         assert totals["verified_recovery_cents"] == 0
+
+
+def test_history_and_delayed_webhook_create_one_request_per_message(database):
+    from datetime import datetime
+    from backend.integrations import photon_history
+
+    since = datetime.fromisoformat("2026-12-13T12:00:00Z")
+    def item(index, stamp):
+        return dict(event()["data"]["object"], id=identifier("msg", index), createdAt=stamp)
+    first = item(11, "2026-12-13T12:00:00Z")
+    second = item(12, "2026-12-13T12:00:01Z")
+    outsider = dict(second, id=identifier("msg", 13), sentBy=dict(second["sentBy"], id=identifier("usr", 9)))
+    pages = {None: {"items": [outsider, second], "nextPageToken": "older"},
+             "older": {"items": [first, item(10, "2026-12-13T11:59:59Z")]}}
+    for _ in range(2):
+        photon_history.reconcile(CONFIG, since, gateway.receive, lambda c, token: pages[token])
+    payload = event()
+    payload["data"]["object"] = first
+    gateway.receive(CONFIG, protocol.parse_event(*signed(payload), CONFIG, include_platform=True))
+    with store.database() as db:
+        assert [row[0] for row in db.execute("SELECT remote_id FROM board_requests ORDER BY id")] == [first["id"], second["id"]]
+        assert db.execute("SELECT COUNT(*) FROM photon_incoming").fetchone()[0] == 2

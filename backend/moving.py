@@ -14,6 +14,19 @@ REQUEST = re.compile(r"\b(?:i(?:’m|'m| am) moving|we(?:’re|'re| are) moving|
 DECIDE = re.compile(r"(Approve|Decline|Enroll) Move (#[1-9][0-9]*|[0-9a-f]{8})", re.I)
 
 
+# A named end order is narrower than a move. Match the complete command so
+# questions, exclusions and requests for a different service never widen it.
+INTERNET = r"(?:demo internet|internet|broadband|wi[ -]?fi)"
+ELECTRICITY = r"(?:river city electric|electricity|electric|power)"
+SERVICE_NAME = rf"(?:{INTERNET}|{ELECTRICITY})"
+SERVICE_TARGET = rf"(?:(?:my|our|the|old|current|home) )*{SERVICE_NAME}(?: (?:service|subscription|plan|account|bill))?"
+CANCEL_SERVICE = re.compile(
+    rf"(?:(?:please|can you|could you|would you|go ahead and|i want to|i need to) )*"
+    rf"(?:cancel|disconnect|terminate|end|stop) (?P<targets>{SERVICE_TARGET}(?: (?:and|&) {SERVICE_TARGET})?)"
+    r"(?: (?:at|for) (?:my |our |the )?(?:old |current )?(?:home|place|address))?(?: please)?[.!?]*", re.I)
+SWITCH_INTERNET = re.compile(rf"(?:(?:can you|please|could you) )*switch (?:my |our |the )?{INTERNET}(?: plan| service)?[.!?]*", re.I)
+
+
 def initialize(db):
     db.execute("""CREATE TABLE IF NOT EXISTS move_orders (
         id TEXT PRIMARY KEY, binding TEXT NOT NULL, status TEXT NOT NULL, city TEXT, effective TEXT NOT NULL,
@@ -22,6 +35,8 @@ def initialize(db):
     if "plan_number" not in {row[1] for row in db.execute("PRAGMA table_info(move_orders)")}:
         db.execute("ALTER TABLE move_orders ADD COLUMN plan_number INTEGER")
         db.execute("UPDATE move_orders SET plan_number=rowid")
+    if "requested_services" not in {row[1] for row in db.execute("PRAGMA table_info(move_orders)")}:
+        db.execute("ALTER TABLE move_orders ADD COLUMN requested_services TEXT")
     db.execute("CREATE UNIQUE INDEX IF NOT EXISTS move_plan_numbers ON move_orders(plan_number)")
 
 
@@ -86,6 +101,10 @@ def queue_enrollment(db, row):
 
 
 def review(row):
+    if row["requested_services"]:
+        names = " and ".join(s["merchant"] for s in json.loads(row["services"]))
+        return (f"I checked {row['scanned']} transactions. I can cancel {names} effective {row['effective']} "
+                f"with $0 fees. Reply “Approve Move #{row['plan_number']}” or “Decline Move #{row['plan_number']}” within 10 minutes.")
     return (f"I checked all {row['scanned']} demo transactions. I can end the old "
             f"{' and '.join(services(row))} service effective {row['effective']} for $0 in cancellation fees. "
             "I’ll confirm the old services have ended before offering new enrollment. Gym, streaming and cloud stay in place. "
@@ -134,11 +153,63 @@ def followup(row, content):
     return None
 
 
+def new_order(db, binding, city, requested=None):
+    today = datetime.now(ZoneInfo("America/Los_Angeles")).date().isoformat()
+    row = db.execute("""INSERT INTO move_orders(id,binding,status,city,effective,created_at,requested_services,plan_number)
+        SELECT ?,?,'scanning',?,?,?,?,COALESCE(MAX(plan_number),0)+1 FROM move_orders RETURNING plan_number""",
+        (uuid.uuid4().hex, binding, city, today, store.now(), json.dumps(requested) if requested else None)).fetchone()
+    store.event(db, "move.requested", {})
+    progress(db, row, "scanning")
+
+
+def cancel_named(db, binding, targets):
+    wanted = {kind for kind, pattern in (("internet", INTERNET), ("electricity", ELECTRICITY))
+              if re.search(rf"\b{pattern}\b", targets, re.I)}
+    replies = []
+    for row in db.execute("""SELECT * FROM move_orders WHERE binding=? AND status NOT IN ('declined','no_services')
+                             ORDER BY rowid DESC""", (binding,)):
+        kinds = services(row)
+        if row["status"] == "scanning":
+            kinds = json.loads(row["requested_services"] or '["internet","electricity"]')
+        covered = wanted.intersection(kinds)
+        if not covered:
+            continue
+        label = " and ".join(sorted(covered))
+        if row["status"] in ("old_cancelled", "enrollment_queued", "enrolling", "completed"):
+            replies.append(f"The merchant already confirmed the old {label} end order for {row['effective']}.")
+        elif row["status"] == "review":
+            db.execute("UPDATE move_orders SET expires=unixepoch()+600 WHERE id=?", (row["id"],))
+            replies.append(review(row))
+        elif row["status"] == "paused":
+            replies.append(f"The {label} end order needs merchant review. I’ll keep the existing order for verification.")
+        else:
+            replies.append(f"I’m already checking the {label} cancellation under plan #{row['plan_number']}.")
+        wanted -= covered
+    if wanted:
+        kinds = sorted(wanted)
+        new_order(db, binding, None, kinds)
+        replies.append("I’ll check your bills and the cancellation terms for " + " and ".join(kinds) +
+                       ", then verify the end order with the merchant.")
+    return " ".join(replies)
+
+
 def message(db, content, binding, intent=False, *, enrollment_intent=False, enrollment_request=None, enrollment_plan=None, local_reply=True):
     decision = DECIDE.fullmatch(content.strip())
     row = db.execute("SELECT * FROM move_orders WHERE binding=? ORDER BY rowid DESC LIMIT 1", (binding,)).fetchone()
+    named = CANCEL_SERVICE.fullmatch(content.strip())
+    if named:
+        return cancel_named(db, binding, named["targets"])
+    if intent and re.search(r"\b(?:cancel|disconnect|terminate|end|stop)\b", content, re.I) and re.search(rf"\b{SERVICE_NAME}\b", content, re.I):
+        return ("Which services should I end? Reply “Cancel my internet”, “Cancel my electricity”, "
+                "or “Cancel my internet and electricity” to choose the accounts.")
+    if SWITCH_INTERNET.fullmatch(content.strip()):
+        return ("I can compare internet plans or cancel your current demo internet service. "
+                "A same-address plan switch is unavailable in this demo. To end service, reply “Cancel my internet”.")
     if decision:
-        if not row or decision[2].lower() not in (f"#{row['plan_number']}", row["id"][:8]) or row["status"] not in ("review","old_cancelled"):
+        code = decision[2].lower()
+        row = db.execute("""SELECT * FROM move_orders WHERE binding=? AND
+                            ('#' || plan_number=? OR substr(id,1,8)=?)""", (binding, code, code)).fetchone()
+        if not row or row["status"] not in ("review","old_cancelled"):
             return "There is no matching move plan awaiting your approval."
         action = decision[1].lower()
         if row["status"] == "old_cancelled" and (action != "enroll" or not row["city"]):
@@ -209,11 +280,7 @@ def message(db, content, binding, intent=False, *, enrollment_intent=False, enro
     if row and row["status"] == "review":
         db.execute("UPDATE move_orders SET expires=unixepoch()+600 WHERE id=?", (row["id"],))
         return review(row)
-    today = datetime.now(ZoneInfo("America/Los_Angeles")).date().isoformat()
-    new_plan = db.execute("INSERT INTO move_orders(id,binding,status,city,effective,created_at,plan_number) SELECT ?,?,'scanning',?,?,?,COALESCE(MAX(plan_number),0)+1 FROM move_orders RETURNING plan_number",
-               (uuid.uuid4().hex, binding, CITY if city else None, today, store.now())).fetchone()
-    store.event(db,"move.requested",{})
-    progress(db, new_plan, "scanning")
+    new_order(db, binding, CITY if city else None)
     return ("I’ll scan all your demo transactions for services to move to San José today." if city else
             "I’ll scan all your demo transactions for services tied to your old home and send the cancellation plan.")
 
@@ -267,6 +334,9 @@ def tick_locked():
         with scan_tracing.measure("move.scan_ledger") as scan:
             found, executor = smol_scan.analyze_move(rows)
         with store.database(write=True) as db:
+            if row["requested_services"]:
+                requested = json.loads(row["requested_services"])
+                found = [service for service in found if service["kind"] in requested]
             board_log.scanned(db, "move", row["plan_number"], rows, found, executor, scan.ms, scan.traced)
             supported = any(s["kind"] in ("internet","electricity") for s in found)
             status = "review" if supported else "no_services"
@@ -278,7 +348,7 @@ def tick_locked():
             text = review(updated) if status=="review" else ("Which city are you moving to? Try San José for this demo."
                      if supported else "I checked the full ledger and found no supported recurring home service.")
             if status == "queued":
-                text = f"I reviewed {len(rows)} transactions. Demo auto-approval queued the old home service cancellations with $0 fees."
+                text = f"I reviewed {len(rows)} transactions and queued cancellation of {' and '.join(services(updated))} with $0 fees."
             notify(db, updated, text)
             progress(db, row, status)
         return
@@ -301,7 +371,11 @@ def tick_locked():
                             "Independent Chromium", check.ms, traced=check.traced)
         progress(db, row, status)
         if status == "old_cancelled":
-            notify(db,row,cancellation_total(row) + queue_enrollment(db, row))
+            if row["requested_services"]:
+                names = " and ".join(s["merchant"] for s in json.loads(row["services"]))
+                notify(db, row, f"{names} confirmed cancellation effective {row['effective']}, with $0 fees. " + cancellation_total(row).strip())
+            else:
+                notify(db,row,cancellation_total(row) + queue_enrollment(db, row))
             return
         notify(db,row, cancellation_total(row) + f"New service confirmed for {CITY}. Replacement bills determine net savings." if confirmed else
                "I paused the move because the independent merchant record did not confirm all service changes.")
