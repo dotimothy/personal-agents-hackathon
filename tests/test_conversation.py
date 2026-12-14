@@ -224,3 +224,15 @@ def test_paraphrased_replacement_order_is_bound_to_confirmed_plan(tmp_path, monk
     selection["explicit_order"] = True
     assert turn("Please connect the pair at the destination we discussed.")[0] == "enrollment_queued"
     assert turn("Please connect the pair at the destination we discussed.")[0] == "enrollment_queued"
+
+
+def test_total_adds_posted_ticket_credit_to_projected_gym_savings(db):
+    from backend.integrations.openai_chat import ChatRoute
+    db.execute("INSERT INTO ticket_refunds VALUES('demo_john_summit','ticket-receipt',12500)")
+    evidence = db.execute("""INSERT INTO evidence(mission_id,source,timestamp,observed_state)
+                             VALUES(?,?,?,'cancelled')""", (store.MISSION,'merchant',store.now())).lastrowid
+    db.execute("INSERT INTO financial_results VALUES(?,?,?,?)",(store.MISSION,'annual_savings',60000,evidence))
+    route = ChatRoute(intent='conversation', purchase=None, reply='You saved $840.')
+    for question in ('How much did I save in total', 'How much did I save?', 'What are my total savings including the John Summit refund?'):
+        reply = conversation.respond(db,question,route=route)['content']
+        assert reply.startswith('$725.00') and '$125.00 cash recovered' in reply and '$600.00 projected' in reply

@@ -122,3 +122,5 @@ Fresh demo launches and dashboard restarts initialize the opening transaction li
 Linked WhatsApp demos reconcile recent inbound messages with Photon’s authenticated history when webhooks arrive late. Direct requests such as **Cancel my internet** and **Cancel my electricity** scan the ledger, submit only the named service end orders, and report the independently verified merchant receipt. The demo records the old bill as estimated monthly cost avoided. A same-address plan switch is a separate, unsupported action.
 
 Nightline Tickets posts an eligible John Summit refund in the same merchant transaction as cancellation. The worker reads the posted credit and matches its receipt and amount before adding it to recovered cash. Previously pending demo tickets reconcile on startup.
+
+Aggregate savings replies calculate the posted ticket credit plus one year of verified gym savings in integer cents. The reply identifies the cash and projected components and reports confirmed old-service bills separately at their monthly rate.

@@ -8,6 +8,7 @@ from datetime import date
 
 from backend import board_log, auto_mode, card_chat, card_quotes, deal_scan, discovery, engine, free_trials, moving, savings_activity, store
 from backend import concert, workflow_followup
+from backend.savings_totals import savings_summary
 from backend.integrations import local_mail, openai_chat
 
 DECISION = re.compile(r"(Approve|Reject) Gym ([1-9][0-9]{0,17})", re.IGNORECASE)
@@ -174,6 +175,13 @@ def savings_workflow(db, binding, model_used=False):
     return "\n\n".join(findings), prompt
 
 
+TOTAL_QUESTION = re.compile(
+    r"(?:how much (?:(?:money )?(?:did|have|do|will) (?:i|we|you) (?:really |actually )?(?:save[d]?|recover(?:ed)?)(?: me| us)?"
+    r"|(?:have )?i['’]ve saved)|(?:what(?:['’]s| is| are) |show (?:me )?)?(?:my |our |the )?"
+    r"(?:(?:total|overall|combined) (?:savings|saved|amount)|savings total))"
+    r"(?: (?:in total|overall|altogether|so far|in all|this year|including (?:the )?john summit(?: ticket)?(?: refund)?))*[.!?]*", re.I)
+
+
 def answer(db, content, binding, route=None):
     if re.fullmatch(r"(?:(?:what are|show|list|give me|show me|list out) )?(?:me )?(?:my |the )?"
                     r"(?:top (?:ten|10) |largest |recent )?(?:transactions?|transcations?|charges)(?: by (?:dollar )?amount)?[?!.]*",
@@ -329,15 +337,18 @@ def respond(db, content, *, channel="web", photon_identity=None, route=None, req
     prompt = None
     reply_id = None
     decision = DECISION.fullmatch(content)
-    ticket_reply = concert.reply(db, content, photon_identity, request_id)
-    move_reply = None if ticket_reply is not None else moving.message(db, content, photon_identity if binding else "web",
+    aggregate = TOTAL_QUESTION.fullmatch(content) is not None
+    ticket_reply = None if aggregate else concert.reply(db, content, photon_identity, request_id)
+    move_reply = None if aggregate or ticket_reply is not None else moving.message(db, content, photon_identity if binding else "web",
                                 enrollment_intent=bool(route and route.intent == "move_enrollment"),
                                 enrollment_request=getattr(route, "_enrollment", None),
                                 enrollment_plan=getattr(route, "_enrollment_plan", None),
                                 local_reply=route is None and not savings_requested(content.lower()),
                                 intent=(route.intent == "moving" if route else bool(moving.REQUEST.search(content))
                                         and not re.search(r"\b(?:not|never|if)\b", content, re.I)))
-    if ticket_reply is not None:
+    if aggregate:
+        text = savings_summary(db, photon_identity if binding else "web")
+    elif ticket_reply is not None:
         text = ticket_reply
     elif move_reply is not None:
         text = move_reply

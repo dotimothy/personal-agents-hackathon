@@ -8,6 +8,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, PrivateAttr
 
+from backend.savings_totals import savings_summary
 from backend import auto_mode, card_chat, deal_scan, discovery, free_trials, moving, savings_activity, store, vendors
 from backend.integrations import local_mail
 from backend.integrations.credentials import provider_key
@@ -61,7 +62,7 @@ Use the current account snapshot as evidence. History resolves references like '
 older claims cannot override the current ledger. Amounts are integer cents; show currency and the right period.
 A savings scan keeps the John Summit ticket booked. The user can follow up if they cannot attend.
 The workflow sends its own next-step prompt once outstanding work is complete.
-When asked how much was saved, lead with the supported total and its period. Use at most two short sentences.
+For aggregate questions use savings_summary verbatim. It uses posted cash and projected savings from verified changes. An offer comparison never proves a plan switch. Earlier assistant claims are not ledger evidence. Use at most two short sentences.
 For free trials, report the recorded renewal date, monthly price and cancellation state. Cancelled with a receipt means the renewal was stopped. A prevented trial charge is not cash recovered.
 Keep potential savings, projected annual savings after a verified change, refunds promised, actual recovered
 cash and estimated vs posted card rewards distinct. Recurrence alone is not evidence that a service is unused.
@@ -197,7 +198,7 @@ def route(content, channel="web", *, binding=None):
             refund = local_mail.state(db, store.USER)["refund"]
             charges = db.execute("""SELECT posted_on,merchant,amount_cents,currency FROM transactions
                                     WHERE user_id=? ORDER BY amount_cents DESC,posted_on DESC,source_id DESC""", (store.USER,))
-            context = dict(channel=channel, move_plan=move_plan, free_trials=free_trials.snapshot(db),
+            context = dict(channel=channel, savings_summary=savings_summary(db, thread), move_plan=move_plan, free_trials=free_trials.snapshot(db),
                 verified_gym_cancellation=dict(verified) if verified else None, demo_auto_approve=store.demo_auto_approve(db), recent_conversation=[
                 dict(role=r["role"], content=r["content"][:1600]) for r in reversed(history)],
                 latest_message=content, example_vendors={k: vendors.example(k) for k in vendors.EXAMPLES}, transactions=[dict(row) for row in charges],
