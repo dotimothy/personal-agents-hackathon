@@ -55,8 +55,9 @@ def test_invitation_then_signed_reply_starts_run(tmp_path, monkeypatch):
     assert gateway.deliver_one(CONFIG, send=capture)
     with store.database() as db:
         rows = db.execute("SELECT * FROM transactions WHERE user_id=?", (store.USER,)).fetchall()
-        assert len(sent[0].splitlines()) == len(rows) + 3
-        for row in rows:
+        ranked = demo.discovery.largest_transactions(rows)
+        assert len(sent[0].splitlines()) == 13
+        for row in ranked:
             assert f"{row['posted_on']} · {row['merchant']} · " in sent[0]
         assert "save me money" in sent[0]
         assert savings_activity.latest(db) is None
@@ -116,7 +117,7 @@ def test_launcher_reuses_gateway_and_sends_one_intro(tmp_path, monkeypatch, caps
         assert gateway.deliver_one(CONFIG, send=capture)
         demo.main()
         assert not gateway.deliver_one(CONFIG, send=capture)
-    assert len(sent) == 1 and sent[0].startswith("Your demo transactions\n2026-12-13")
+    assert len(sent) == 1 and sent[0].startswith("Your demo transactions\n2026-12-06 · Demo Electronics · $1,499.00")
     assert "[[LEDGER]]" not in sent[0]
     assert ("Demo introduction queued" if queue_only else "Photon accepted") in capsys.readouterr().out
     with store.database() as db:

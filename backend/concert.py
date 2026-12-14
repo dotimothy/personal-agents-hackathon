@@ -12,6 +12,34 @@ CANCEL = re.compile(
     r"(?:cancel|refund) (?:my |the |that )?(?:john summit(?: concert)?(?: tickets?)?|concert tickets?(?: for john summit)?)"
     r"(?: too)?[.!?]*", re.I)
 
+ATTENDANCE_QUESTION = "Are you still going to John Summit?"
+WHICH_EVENT = "Which event can’t you attend?"
+CANNOT_ATTEND = re.compile(
+    r"(?:(?:no|actually|sorry)[, ]+)?(?:i |we )?(?:can'?t|cannot|can no longer|won'?t be able to|am unable to) "
+    r"(?:go|attend|make it)(?: anymore)?(?: (?:to |to see |see )?(?:the |my )?"
+    r"(?P<event>john summit(?: show| concert)?|concert|show))?(?: anymore| after all)?"
+    r"(?:[,; ]+(?:please )?cancel (?:it|my ticket|the ticket))?[.!]*", re.I)
+
+
+def reply(db, content, binding, request_id):
+    normalized = " ".join(content.replace("’", "'").split())
+    if CANCEL.fullmatch(normalized):
+        return request(db, binding)
+    attendance = CANNOT_ATTEND.fullmatch(normalized)
+    if not attendance and not MENTION.search(normalized):
+        return None
+    previous = db.execute("""SELECT m.content FROM board_requests r JOIN messages m ON m.id=r.reply_id
+        WHERE r.binding IS ? AND r.id<? AND r.state='processed' AND (r.platform!='web' OR m.id>?)
+        ORDER BY r.id DESC LIMIT 1""", (binding, request_id, store.local_chat_cutoff(db))).fetchone()
+    prior = previous[0] if previous else ""
+    if attendance:
+        if "john summit" in normalized.lower() or prior.endswith(ATTENDANCE_QUESTION) or prior.startswith("Your John Summit ticket is booked."):
+            return request(db, binding)
+        return WHICH_EVENT
+    if prior == WHICH_EVENT and re.fullmatch(r"(?:the )?john summit(?: concert| show)?[.!]?", normalized, re.I):
+        return request(db, binding)
+    return status(db)
+
 
 def initialize(db):
     db.execute("""CREATE TABLE IF NOT EXISTS concert_cancellations (
@@ -21,7 +49,7 @@ def initialize(db):
 
 def status(db):
     row = db.execute("SELECT * FROM concert_cancellations WHERE source_id=?", (SOURCE,)).fetchone()
-    if row is None:
+    if row is None or row["state"] == "queued":
         return "Your John Summit ticket is booked."
     if row["state"] == "cancelled":
         return f"John Summit ticket cancelled. ${row['price_cents'] / 100:,.2f} refund pending."
@@ -35,7 +63,9 @@ def request(db, binding=None):
         AND merchant=? AND currency='USD' AND amount_cents>0""", (store.USER,SOURCE,MERCHANT)).fetchone()
     if not charge:
         return "I couldn’t match the John Summit ticket to a posted purchase."
-    inserted = db.execute("INSERT OR IGNORE INTO concert_cancellations VALUES(?,?,?,'queued',NULL)",
+    inserted = db.execute("""INSERT INTO concert_cancellations VALUES(?,?,?,'requested',NULL)
+        ON CONFLICT(source_id) DO UPDATE SET binding=excluded.binding,price_cents=excluded.price_cents,state='requested'
+        WHERE concert_cancellations.state='queued'""",
                           (SOURCE,binding,charge[0])).rowcount
     if inserted:
         store.event(db,"ticket.queued",{"source_id":SOURCE})
@@ -49,10 +79,10 @@ def tick():
         except BlockingIOError:
             return
         with store.database(write=True) as db:
-            row = db.execute("SELECT * FROM concert_cancellations WHERE state IN ('queued','verifying')").fetchone()
+            row = db.execute("SELECT * FROM concert_cancellations WHERE state IN ('requested','verifying')").fetchone()
             if not row:
                 return
-            submit = row["state"] == "queued"
+            submit = row["state"] == "requested"
             if submit:
                 db.execute("UPDATE concert_cancellations SET state='verifying' WHERE source_id=?", (SOURCE,))
                 store.event(db,"ticket.verifying",{"source_id":SOURCE})

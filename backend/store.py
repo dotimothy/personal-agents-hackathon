@@ -107,8 +107,9 @@ def initialize():
         board_log.initialize(db)
         rewards.initialize(db, USER)
         local_mail.initialize(db, USER)
-        from backend import concert
+        from backend import concert, workflow_followup
         concert.initialize(db)
+        workflow_followup.initialize(db)
         import_demo_transactions(db, USER)
         waiting = os.getenv("RECOUP_DEMO_WAIT") == "1" or demo_auto_approve(db)
         stamp = now()

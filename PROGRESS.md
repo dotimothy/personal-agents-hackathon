@@ -4,7 +4,7 @@ The first milestone covers one local gym cancellation on macOS with Python 3.12,
 
 | Area | Implemented |
 | --- | --- |
-| Concert ticket | A $125 synthetic John Summit ticket can be cancelled by request or during the automatic savings demo. The browser checks for a full, fee-free refund and verifies the cancellation receipt. Refunds stay pending until settlement. |
+| Concert ticket | The $125 John Summit ticket stays booked through a savings scan. A cancellation request or a follow-up confirming the user cannot attend starts a refund check. The browser checks for a full, fee-free refund and verifies the cancellation receipt. Refunds stay pending until settlement. |
 | Discovery | Show 90 days of synthetic checking activity across 11 merchants, including internet, streaming, cloud storage, electricity and a laptop purchase. Three monthly gym charges supply the cancellation mission’s transaction evidence. |
 | Authorization | Read the membership, present the effective date and fee, bind the decision to the current mission revision and terms. |
 | Execution | Persist the submission intent, operate the gym portal through Chromium, and independently reopen the membership. |
@@ -12,6 +12,7 @@ The first milestone covers one local gym cancellation on macOS with Python 3.12,
 | Diagnostics | SQLite evidence, replayable events and local trace spans with measured latency. |
 | Dashboard | Local board, mission decisions, vault, chat and evidence views. |
 | Merchant receipts | Each of the 31 synthetic transactions has a linked merchant page with its posted amount, date and earlier charges. Notte starts trial cancellations from the matching transaction receipt. |
+| Conversation | Default transaction lists show the ten largest charges. A completed workflow asks what to do next after outstanding work has cleared. |
 | Old energy bills | The electric account shows three posted payments. After independent end-order confirmation, the board and chat report the estimated monthly cost avoided at the old address from the latest electricity and internet bills. |
 
 ## Verification

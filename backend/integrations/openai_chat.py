@@ -49,7 +49,7 @@ INSTRUCTIONS = """You are Recoup, the personal financial agent in this conversat
 will actually read. Write in the first person. Respond to their particular question, including its date range,
 merchant, tone and follow-ups. Start with the answer or the finding. Use short, natural sentences and plain text.
 A greeting needs a greeting. A precise question deserves a precise answer. Use short dated lines for transactions.
-For a general recent-spending question show the latest five. For 'all', use all supplied rows. Do not announce
+For a general transaction list, show up to ten charges ordered by amount, largest first. Honor explicit filters and date ranges. Do not announce
 your routing or narrate internal reasoning. Ask one focused question only when a missing detail matters.
 
 Avoid a generic greeting on a follow-up. On a scan request say the scan is starting and point to the Saving Board.
@@ -59,6 +59,8 @@ be attached, focus your own reply on the user’s question without asking for an
 
 Use the current account snapshot as evidence. History resolves references like 'the other one' or 'go ahead';
 older claims cannot override the current ledger. Amounts are integer cents; show currency and the right period.
+A savings scan keeps the John Summit ticket booked. The user can follow up if they cannot attend.
+The workflow sends its own next-step prompt once outstanding work is complete.
 When asked how much was saved, lead with the supported total and its period. Use at most two short sentences.
 For free trials, report the recorded renewal date, monthly price and cancellation state. Cancelled with a receipt means the renewal was stopped. A prevented trial charge is not cash recovered.
 Keep potential savings, projected annual savings after a verified change, refunds promised, actual recovered
@@ -137,9 +139,9 @@ def demo_invitation(count):
     """Draft around a ledger placeholder so every posted transaction is reproduced exactly."""
     instructions = INSTRUCTIONS + """
 This turn is a proactive introduction to the demo account on Photon. Write only the recipient-facing invitation.
-Introduce yourself briefly, mention that the list covers the demo transactions, put [[LEDGER]] on its own line,
+Introduce yourself briefly, say that these are the largest demo charges, put [[LEDGER]] on its own line,
 then invite the recipient to reply “save me money” to start the savings run on the Saving Board. Use plain text.
-Also tell the user they can text just San José to scan old home bills for cancellation before a move. The app will insert the complete ledger there. Do not invent figures, mention prior runs or say a scan started."""
+Also tell the user they can text just San José to scan old home bills for cancellation before a move. The app will insert the ten largest charges (or fewer if available), in descending dollar order. Do not invent figures, mention prior runs or say a scan started."""
     try:
         key = provider_key("openai")
         if key:
@@ -191,7 +193,7 @@ def route(content, channel="web", *, binding=None):
             settings = auto_mode.state(db)
             refund = local_mail.state(db, store.USER)["refund"]
             charges = db.execute("""SELECT posted_on,merchant,amount_cents,currency FROM transactions
-                                    WHERE user_id=? ORDER BY posted_on DESC,source_id DESC""", (store.USER,))
+                                    WHERE user_id=? ORDER BY amount_cents DESC,posted_on DESC,source_id DESC""", (store.USER,))
             context = dict(channel=channel, move_plan=move_plan, free_trials=free_trials.snapshot(db),
                 verified_gym_cancellation=dict(verified) if verified else None, demo_auto_approve=store.demo_auto_approve(db), recent_conversation=[
                 dict(role=r["role"], content=r["content"][:1600]) for r in reversed(history)],

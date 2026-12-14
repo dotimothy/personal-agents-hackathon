@@ -24,6 +24,19 @@ def snapshot(db):
         ORDER BY f.ends_on""", (store.USER,))]
 
 
+def next_due(db):
+    if not store.demo_auto_approve(db):
+        return
+    run = db.execute("SELECT id FROM savings_runs WHERE user_id=? ORDER BY id DESC LIMIT 1",
+                     (store.USER,)).fetchone()
+    if not run and os.getenv("RECOUP_DEMO_WAIT") == "1":
+        return
+    return db.execute("""SELECT f.* FROM free_trials f JOIN transactions t ON t.source_id=f.source_id
+        WHERE t.user_id=? AND t.merchant=f.merchant AND t.amount_cents=0 AND t.currency='USD'
+        AND f.state='active' AND f.ends_on BETWEEN ? AND ? ORDER BY f.ends_on LIMIT 1""",
+        (store.USER,deal_scan.DEMO_DATE.isoformat(),(deal_scan.DEMO_DATE+timedelta(days=3)).isoformat())).fetchone()
+
+
 def tick():
     with open(str(store.path()) + ".trials.lock", "a") as lock:
         try:
@@ -34,20 +47,12 @@ def tick():
             row = db.execute("SELECT * FROM free_trials WHERE state='verifying' ORDER BY ends_on LIMIT 1").fetchone()
             submit = row is None
             if submit:
-                if not store.demo_auto_approve(db):
-                    return
-                run = db.execute("SELECT id FROM savings_runs WHERE user_id=? ORDER BY id DESC LIMIT 1",
-                                 (store.USER,)).fetchone()
-                if not run and os.getenv("RECOUP_DEMO_WAIT") == "1":
-                    return
-                row = db.execute("""SELECT f.* FROM free_trials f JOIN transactions t ON t.source_id=f.source_id
-                    WHERE t.user_id=? AND t.merchant=f.merchant AND t.amount_cents=0 AND t.currency='USD'
-                    AND f.state='active' AND f.ends_on BETWEEN ? AND ? ORDER BY f.ends_on LIMIT 1""",
-                    (store.USER,deal_scan.DEMO_DATE.isoformat(),(deal_scan.DEMO_DATE+timedelta(days=3)).isoformat())).fetchone()
+                row = next_due(db)
                 if not row:
                     return
-                db.execute("UPDATE free_trials SET state='verifying',run_id=? WHERE source_id=?",
-                           (run[0] if run else None,row["source_id"]))
+                db.execute("""UPDATE free_trials SET state='verifying',
+                    run_id=(SELECT MAX(id) FROM savings_runs WHERE user_id=?) WHERE source_id=?""",
+                    (store.USER, row["source_id"]))
                 store.event(db,"trial.cancellation_requested",{"source_id":row["source_id"]})
         if submit:
             try:

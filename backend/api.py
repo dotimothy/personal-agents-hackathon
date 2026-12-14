@@ -10,7 +10,7 @@ from fastapi.responses import Response, StreamingResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from backend import board_log, auto_mode, browser_activity, card_quotes, conversation, discovery, engine, free_trials, moving, rewards, savings_activity, store, transaction_activity, vendors
-from backend import concert
+from backend import concert, workflow_followup
 from backend.integrations import local_mail, scan_tracing
 from backend.models.contracts import BrowserSession, RequestDetail, AutoPermissions, MailApproval, CardEdit, CardInput, Dashboard, MessageInput, Mission, PurchaseInput, Revision, Transaction
 
@@ -20,6 +20,7 @@ log = logging.getLogger(__name__)
 def process_local_mail():
     with store.database(write=True) as db:
         local_mail.process_pending(db, store.USER)
+        workflow_followup.notify_if_idle(db)
 
 
 async def worker(stop, adapter):

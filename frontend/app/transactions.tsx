@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { ArrowDown, ArrowUpRight } from "lucide-react";
 import type {
   Transaction,
@@ -20,6 +20,10 @@ export function Transactions({
   error: string;
   reviewMembership: () => void;
 }) {
+  const [showAll, setShowAll] = useState(false);
+  const visibleRows = showAll ? rows : rows && [...rows].sort((a, b) =>
+    b.amount_cents - a.amount_cents || b.posted_on.localeCompare(a.posted_on) || b.source_id.localeCompare(a.source_id)
+  ).slice(0, 10);
   const table = useRef<HTMLTableSectionElement>(null);
   const workById = new Map<string, TransactionWork[]>();
   for (const work of activity?.items ?? []) {
@@ -32,6 +36,11 @@ export function Transactions({
   const overview = activity?.overview;
 
   function jumpToActivity() {
+    setShowAll(true);
+    requestAnimationFrame(focusActivity);
+  }
+
+  function focusActivity() {
     const working = table.current?.querySelector<HTMLTableRowElement>(
       '[data-transaction-work="working"]',
     );
@@ -45,8 +54,11 @@ export function Transactions({
     <section className="panel ledger" aria-labelledby="transaction-heading">
       <h2 id="transaction-heading">Demo Transactions</h2>
       <p className="vendor-note">
-        Select a merchant charge to open its receipt.
+        {showAll ? "All posted transactions." : "Largest charges first (up to 10)."} Select a charge to open its receipt.
       </p>
+      {rows && rows.length > 10 && <button className="quiet" onClick={() => setShowAll(!showAll)}>
+        {showAll ? "Show Top 10" : "Show All Transactions"}
+      </button>}
       <div className="ledger-activity">
         <p role="status">
           {overview && <strong>{overview}</strong>}
@@ -78,7 +90,7 @@ export function Transactions({
               </tr>
             </thead>
             <tbody ref={table}>
-              {rows.map((transaction) => {
+              {visibleRows?.map((transaction) => {
                 const trial = trials.find(t => t.source_id === transaction.source_id);
                 const work = workById.get(transaction.source_id) ?? [];
                 const state = work.some((item) => item.state === "working")

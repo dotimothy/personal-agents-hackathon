@@ -7,7 +7,7 @@ import re
 from datetime import date
 
 from backend import board_log, auto_mode, card_chat, card_quotes, deal_scan, discovery, engine, free_trials, moving, savings_activity, store
-from backend import concert
+from backend import concert, workflow_followup
 from backend.integrations import local_mail, openai_chat
 
 DECISION = re.compile(r"(Approve|Reject) Gym ([1-9][0-9]{0,17})", re.IGNORECASE)
@@ -103,10 +103,10 @@ TRANSACTION_REQUEST = re.compile(r"\b(?:transactions?|transcations?|transations?
 
 
 def transaction_reply(db):
-    rows = list(discovery.transactions(db, store.USER, limit=5))
+    rows = discovery.largest_transactions(discovery.transactions(db, store.USER))
     if not rows:
         return "Your transaction history is empty."
-    lines = ["Your latest transactions:"]
+    lines = [f"Your {len(rows)} largest charges:"]
     for row in rows:
         day = date.fromisoformat(row["posted_on"])
         amount = card_chat.money(row["amount_cents"])
@@ -175,6 +175,10 @@ def savings_workflow(db, binding, model_used=False):
 
 
 def answer(db, content, binding, route=None):
+    if re.fullmatch(r"(?:(?:what are|show|list|give me|show me|list out) )?(?:me )?(?:my |the )?"
+                    r"(?:top (?:ten|10) |largest |recent )?(?:transactions?|transcations?|charges)(?: by (?:dollar )?amount)?[?!.]*",
+                    content.strip(), re.I):
+        return transaction_reply(db), None
     if store.demo_auto_approve(db):
         if re.fullmatch(r"(?:(?:can|could|would) you )?(?:please )?(?:get|request|claim|send|file) (?:my |the |a )?(?:laptop )?(?:refund|price adjustment)(?: request)?[.!?]?", content, re.I):
             notice = request_demo_refund(db)
@@ -324,18 +328,17 @@ def respond(db, content, *, channel="web", photon_identity=None, route=None, req
     store.event(db, "message.created", {"message_id": inbound_id, "channel": channel})
     prompt = None
     reply_id = None
-    savings_cursor = db.execute("SELECT COALESCE(MAX(event_id),0) FROM events").fetchone()[0]
     decision = DECISION.fullmatch(content)
-    ticket_mentioned = concert.MENTION.search(content)
-    move_reply = None if ticket_mentioned else moving.message(db, content, photon_identity if binding else "web",
+    ticket_reply = concert.reply(db, content, photon_identity, request_id)
+    move_reply = None if ticket_reply is not None else moving.message(db, content, photon_identity if binding else "web",
                                 enrollment_intent=bool(route and route.intent == "move_enrollment"),
                                 enrollment_request=getattr(route, "_enrollment", None),
                                 enrollment_plan=getattr(route, "_enrollment_plan", None),
                                 local_reply=route is None and not savings_requested(content.lower()),
                                 intent=(route.intent == "moving" if route else bool(moving.REQUEST.search(content))
                                         and not re.search(r"\b(?:not|never|if)\b", content, re.I)))
-    if ticket_mentioned:
-        text = concert.request(db, photon_identity) if concert.CANCEL.fullmatch(content) else concert.status(db)
+    if ticket_reply is not None:
+        text = ticket_reply
     elif move_reply is not None:
         text = move_reply
     elif binding and decision:
@@ -350,11 +353,11 @@ def respond(db, content, *, channel="web", photon_identity=None, route=None, req
                 "Use the approval controls on the gym mission to confirm or decline.")
     else:
         text, prompt = answer(db, content, binding, route)
-    if store.demo_auto_approve(db) and db.execute(
-        "SELECT 1 FROM events WHERE event_id>? AND type='savings.requested' LIMIT 1",
-        (savings_cursor,),
-    ).fetchone():
-        concert.request(db, photon_identity)
+    if db.execute("SELECT 1 FROM events WHERE event_id>? AND type='savings.requested' LIMIT 1",
+                  (first_event,)).fetchone() and db.execute("""SELECT 1 FROM transactions t
+                  LEFT JOIN concert_cancellations c ON t.source_id=c.source_id WHERE t.user_id=?
+                  AND t.source_id=? AND (c.state IS NULL OR c.state='queued')""", (store.USER,concert.SOURCE)).fetchone():
+        text += "\n\n" + concert.ATTENDANCE_QUESTION
     if reply_id is None:
         reply_id = store.message(db, "assistant", text)
     if prompt:
@@ -365,4 +368,5 @@ def respond(db, content, *, channel="web", photon_identity=None, route=None, req
     store.event(db, "message.created", {"message_id": reply_id, "channel": channel,
                                        "provider": "openai" if route else "local"})
     board_log.processed(db, request_id, first_event, reply_id, route)
+    workflow_followup.track(db, request_id, first_event)
     return {"id": reply_id, "role": "assistant", "content": text}

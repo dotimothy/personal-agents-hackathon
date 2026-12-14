@@ -31,6 +31,11 @@ def transactions(db, user_id, limit=-1):
                          ORDER BY posted_on DESC, source_id DESC LIMIT ?""", (user_id, limit))
 
 
+def largest_transactions(rows):
+    """Rank the demo's posted charges by amount, then date and source for ties."""
+    return sorted(rows, key=lambda r: (r["amount_cents"], r["posted_on"], r["source_id"]), reverse=True)[:10]
+
+
 def billed_transaction(db, user_id, account, merchant, cents, *, as_of, posted_on=None):
     row = db.execute("""SELECT source_id FROM transactions
         WHERE user_id=? AND account_id=? AND merchant=? AND amount_cents=? AND currency='USD'

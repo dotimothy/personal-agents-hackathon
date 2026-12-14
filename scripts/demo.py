@@ -46,7 +46,8 @@ def verify_recipient(config, phone, read=photon_read):
 
 def transaction_message(rows, invitation=None, trials=()):
     by_id = {trial["source_id"]:trial for trial in trials}
-    heading = f"Hi, it’s Recoup. Here are all {len(rows)} transactions in your demo account, newest first."
+    rows = discovery.largest_transactions(rows)
+    heading = f"Hi, it’s Recoup. Here are your {len(rows)} largest demo charges."
     lines = []
     for row in rows:
         value = card_chat.money(row["amount_cents"])
@@ -85,7 +86,7 @@ def compose():
     with store.database() as db:
         rows = list(discovery.transactions(db, store.USER))
         trials = free_trials.snapshot(db)
-    message = transaction_message(rows, openai_chat.demo_invitation(len(rows)), trials)
+    message = transaction_message(rows, openai_chat.demo_invitation(min(10, len(rows))), trials)
     host_file = ROOT / ".recoup/dashboard-public-hostname"
     if host_file.is_file():
         host = host_file.read_text().strip()

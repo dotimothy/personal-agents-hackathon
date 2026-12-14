@@ -35,10 +35,33 @@ def test_concert_cancellation(portal, monkeypatch, tmp_path, refundable):
             assert db.execute("SELECT receipt FROM concert_cancellations").fetchone()[0] == row["receipt"]
 
 
-def test_savings_request_queues_ticket(tmp_path,monkeypatch):
+def test_savings_request_keeps_ticket_until_followup(tmp_path,monkeypatch):
     monkeypatch.setenv("RECOUP_DB_PATH", str(tmp_path / "recoup.db"))
     monkeypatch.setenv("RECOUP_DEMO_AUTO_APPROVE","1")
     store.initialize()
     with store.database(write=True) as db:
-        conversation.respond(db,"Save me money")
-        assert db.execute("SELECT state FROM concert_cancellations").fetchone()[0] == "queued"
+        result = conversation.respond(db,"Save me money",channel="photon",photon_identity="one")
+        assert result["content"].endswith(concert.ATTENDANCE_QUESTION)
+        assert not db.execute("SELECT 1 FROM concert_cancellations").fetchone()
+        def say(text, identity):
+            return conversation.respond(db,text,channel="photon",photon_identity=identity)["content"]
+        assert say("I can't go anymore", "other") == concert.WHICH_EVENT
+        assert not db.execute("SELECT 1 FROM concert_cancellations").fetchone()
+        say("I can’t go anymore", "one")
+        row = db.execute("SELECT state,binding FROM concert_cancellations").fetchone()
+        assert tuple(row) == ("requested","one")
+
+
+def test_named_attendance_statement_and_legacy_queue(tmp_path, monkeypatch):
+    monkeypatch.setenv("RECOUP_DB_PATH", str(tmp_path / "recoup.db"))
+    store.initialize()
+    with store.database(write=True) as db:
+        db.execute("INSERT INTO concert_cancellations VALUES(?,NULL,12500,'queued',NULL)",(concert.SOURCE,))
+    concert.tick()
+    with store.database(write=True) as db:
+        for text in ("What if I can’t go to John Summit?", "I can go to John Summit",
+                     "I can’t go to John Summit but don’t cancel my ticket"):
+            conversation.respond(db,text)
+            assert db.execute("SELECT state FROM concert_cancellations").fetchone()[0] == "queued"
+        conversation.respond(db,"I can't go to the John Summit concert anymore.")
+        assert db.execute("SELECT state FROM concert_cancellations").fetchone()[0] == "requested"
