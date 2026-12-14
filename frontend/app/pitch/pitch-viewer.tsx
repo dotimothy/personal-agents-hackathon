@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { ArrowLeft, ArrowRight, Map, Maximize, Minimize } from "lucide-react";
+import { savingBoardUrl, showcaseAsset } from "../../lib/showcase-paths";
 
 const slides = [
   { id: "intro", label: "Intro", title: "Recoup · The Saving Board",
@@ -49,7 +50,7 @@ const hotspots: Record<SlideId, Hotspot[]> = {
 };
 
 function art(index: number) {
-  return `/pitch/slide-${index + 1}.webp`;
+  return showcaseAsset(`/pitch/slide-${index + 1}.webp`);
 }
 
 function area([x, y, width, height]: Hotspot["bounds"]): CSSProperties {
@@ -145,7 +146,7 @@ export function PitchViewer() {
         <div className="pitch-slide" key={slide.id} data-direction={direction}>
           <img src={art(index)} width={1280} height={720} alt="" draggable={false} />
           {hotspots[slide.id].map(({ label, target, bounds }) => target === "board" ? (
-            <a key={label} className="pitch-hotspot" style={area(bounds)} href="/?view=board" aria-label={label} />
+            <a key={label} className="pitch-hotspot" style={area(bounds)} href={savingBoardUrl} aria-label={label} />
           ) : (
             <button key={label} className="pitch-hotspot" style={area(bounds)} type="button" aria-label={label}
               onClick={() => {

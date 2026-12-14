@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Download, Film, LayoutGrid, Presentation } from "lucide-react";
 import { recoupSlogan } from "../lib/brand";
+import { savingBoardUrl } from "../lib/showcase-paths";
 
 export const showcaseLinks = [
   { href: "/pitch", label: "Pitch Deck", icon: Presentation },
@@ -16,7 +17,7 @@ export function ShowcaseTabs({ current }: { current: (typeof showcaseTabs)[numbe
   return (
     <nav className="showcase-tabs" aria-label="Showcase Navigation">
       {showcaseTabs.map(({ href, label, icon: Icon }) => (
-        <Link className="showcase-tab" key={href} href={href} aria-current={current === href ? "page" : undefined}>
+        <Link className="showcase-tab" key={href} href={href === "/?view=board" ? savingBoardUrl : href} aria-current={current === href ? "page" : undefined}>
           <Icon size={17} aria-hidden="true" /> {label}
         </Link>
       ))}

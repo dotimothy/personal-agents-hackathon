@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef } from "react";
+import { showcaseAsset } from "../../lib/showcase-paths";
 
 const chapters = [
   { title: "WhatsApp Exchange", time: 6 },
@@ -13,7 +14,7 @@ export function DemoPlayer({ src }: { src: string }) {
 
   return (
     <section className="pitch-viewer showcase-video" aria-label="Recoup Demo">
-      <video ref={player} controls playsInline preload="metadata" poster="/showcase/demo-poster.webp" aria-label="Recoup Demo Video">
+      <video ref={player} controls playsInline preload="metadata" poster={showcaseAsset("/showcase/demo-poster.webp")} aria-label="Recoup Demo Video">
         <source src={src} type="video/mp4" />
         <a href={src}>Open Demo Video</a>
       </video>

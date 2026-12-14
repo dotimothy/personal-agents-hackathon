@@ -6,6 +6,8 @@ Recoup is a local financial advocate demo. Its first mission cancels a synthetic
 
 ## See The Saving Board In Action
 
+[Open the GitHub Pages showcase](https://timothydo.me/personal-agents-hackathon/) to browse the pitch, sponsor benchmarks, and demo recording. The Saving Board link opens the hosted interactive demo.
+
 <a href="design/showcase/recoup-demo.mp4"><img src="design/showcase/demo-poster.webp" alt="Watch the 60-second Recoup demo" width="480"></a>
 
 [Watch the 60-Second Demo](design/showcase/recoup-demo.mp4) · [Download the Interactive Slide Deck](design/showcase/recoup-saving-board.pptx)
@@ -15,6 +17,8 @@ Follow a WhatsApp request through Photon, OpenAI, smol Machines, Notte, and Trac
 At the bottom of the Saving Board, select **Pitch Deck** to browse the slides and choose a stop on the Sponsor Map. Select **Demo Video** to watch the one-minute walkthrough and jump to the WhatsApp exchange, sponsor workflow, or savings results.
 
 <img src="design/showcase/whatsapp-exchange.webp" alt="Recorded WhatsApp exchange. You wrote ‘Save me money’. Recoup replied ‘Demo Internet offers the same service for $69.99/month. Switching could save $240.00 a year.’" width="480">
+
+The GitHub Pages workflow publishes the static showcase from `main`. After `npm ci --prefix frontend`, run `./scripts/build-pages.sh` to export it locally to `.recoup/pages-site`.
 
 ## Run Locally
 

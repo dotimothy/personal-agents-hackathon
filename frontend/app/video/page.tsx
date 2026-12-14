@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
+import { showcaseAsset } from "../../lib/showcase-paths";
 import { ShowcaseNav } from "../showcase-nav";
 import { DemoPlayer } from "./demo-player";
 import "../pitch/pitch.css";
 
-const demoVideo = "/showcase/recoup-demo.mp4";
+const demoVideo = showcaseAsset("/showcase/recoup-demo.mp4");
 
 export const metadata: Metadata = {
   title: "Demo Video · Recoup",
