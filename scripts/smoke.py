@@ -346,6 +346,17 @@ def run(data, false_success, automatic=False):
                     if not automatic:
                         page.emulate_media(reduced_motion="no-preference")
                         expect(map_view.locator(".explorer-speech")).to_have_attribute("data-reduced", "false")
+                        # Check rendered motion in both the WebGL and flat-map scenarios.
+                        page.wait_for_function("""() => {
+                            const bubble = document.querySelector('.explorer-speech');
+                            const sprite = document.querySelector('.meadow .explorer');
+                            const position = bubble.dataset.scene === 'true'
+                                ? parseFloat(bubble.style.getPropertyValue('--head-y'))
+                                : sprite?.getBoundingClientRect().y;
+                            if (!Number.isFinite(position)) return false;
+                            window.initialExplorerY ??= position;
+                            return Math.abs(position - window.initialExplorerY) > 0.04;
+                        }""")
                     first_stop.click()
                     if not automatic:
                         expect(first_stop).to_have_attribute("data-walking", "true")

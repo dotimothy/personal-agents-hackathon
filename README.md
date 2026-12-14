@@ -15,6 +15,8 @@ Setup needs internet access on first use to provision Python 3.12, locked Python
 
 The launcher uses three loopback ports. Set `RECOUP_WEB_PORT`, `RECOUP_API_PORT`, and `RECOUP_MERCHANT_PORT` to override 3000, 8000, and 8001. SQLite data and service logs persist in `.recoup/`. To try a fresh simulation, set `RECOUP_DATA_DIR` to a new empty directory when launching.
 
+For a clean messaging demo, run `./demo.sh` or `./run.sh --demo --photon --providers`. Both send the opening transaction list to the linked conversation. Reply **“save me money”** to start the run. **Restart Demo** on the host dashboard opens a fresh session and sends a new invitation. In an offline demo, the introduction appears in **Message Recoup**.
+
 ## Try Auto Mode
 
 Open **Auto Mode**, enable **Automatic Scans**, and save. Recoup scans the synthetic data immediately and every five minutes while running. The internet offer compares two equivalent plans and shows $240 in potential yearly savings. Finding the offer does not switch plans.

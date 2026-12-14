@@ -82,13 +82,14 @@ def enqueue(config, message, *, auto_approve=None):
         return key
 
 
-def compose():
+def compose(*, offline=False):
     with store.database() as db:
         rows = list(discovery.transactions(db, store.USER))
         trials = free_trials.snapshot(db)
-    message = transaction_message(rows, openai_chat.demo_invitation(min(10, len(rows))), trials)
+    invitation = None if offline else openai_chat.demo_invitation(min(10, len(rows)))
+    message = transaction_message(rows, invitation, trials)
     host_file = ROOT / ".recoup/dashboard-public-hostname"
-    if host_file.is_file():
+    if not offline and host_file.is_file():
         host = host_file.read_text().strip()
         if re.fullmatch(r"[a-z0-9-]+\.trycloudflare\.com", host):
             message += f"\n\nTransactions and example vendor sites: https://{host}/?view=transactions"
@@ -121,6 +122,20 @@ def main():
 
 
 def run_demo(args):
+    if args.queue_intro:
+        # A launcher can resume the same database after either the intro or
+        # the participant's first request. Neither requires another greeting.
+        with store.database() as db:
+            if db.execute("SELECT 1 FROM messages LIMIT 1").fetchone():
+                return
+        if os.getenv("RECOUP_PHOTON_ENABLED") == "0":
+            message = compose(offline=True)
+            with store.database(write=True) as db:
+                if not db.execute("SELECT 1 FROM messages LIMIT 1").fetchone():
+                    message_id = store.message(db, "assistant", message)
+                    store.event(db, "message.created", {"message_id": message_id, "channel": "web"})
+            print("Demo introduction added to dashboard chat.", flush=True)
+            return
     os.environ["RECOUP_PHOTON_ENABLED"] = "1"
     config = photon_config.load_config()
     if not config:
@@ -143,7 +158,8 @@ def run_demo(args):
                 raise RuntimeError("The fresh demo gateway is unavailable.")
             os.environ.update(fresh_demo_environment())
             directory = Path(os.environ["RECOUP_DATA_DIR"])
-            launcher = subprocess.Popen([sys.executable, "scripts/serve.py", "--photon", "--providers"])
+            launcher = subprocess.Popen([sys.executable, "scripts/serve.py", "--photon", "--providers"],
+                                        env=dict(os.environ, RECOUP_PARENT_INVITES="1"))
             wait_ready(launcher, gateway, directory / "photon.log")
         else:
             directory = Path(os.getenv("RECOUP_DATA_DIR", ROOT / ".recoup"))

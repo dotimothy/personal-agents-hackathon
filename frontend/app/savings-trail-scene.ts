@@ -163,6 +163,14 @@ export function mountTrailScene(canvas: HTMLCanvasElement, landmarks: number[][]
 
   let width = terrainWidth;
   let frame = 0;
+  let motion = false;
+  let visible = false;
+  let lastDraw = -Infinity;
+  // Keep the waiting explorer alive while the board is on screen.
+  function idleFrame(now: number) {
+    if (now - lastDraw >= 1000 / 24) draw(now);
+    else frame = requestAnimationFrame(idleFrame);
+  }
   let current: TrailPoint | undefined;
   let target: TrailPoint | undefined;
   let onArrival: (() => void) | undefined;
@@ -183,6 +191,7 @@ export function mountTrailScene(canvas: HTMLCanvasElement, landmarks: number[][]
   function draw(now = performance.now()) {
     if (disposed || !current) return;
     cancelAnimationFrame(frame);
+    lastDraw = now;
     while (pickups.length && now >= pickups[0].started + 1100) {
       current = pickups.shift()!.to;
       if (!pickups.length && target) walk = {from: current, to: target, started: now};
@@ -197,6 +206,8 @@ export function mountTrailScene(canvas: HTMLCanvasElement, landmarks: number[][]
       stepHeight = Math.abs(Math.sin(t * Math.PI * 4)) * 0.09;
       if (t >= 1 && !pickups.length) walk = undefined;
     }
+    if (!leg && motion) stepHeight = (1 + Math.sin(now / 400)) * 0.055;
+    idleCoin.rotation.z = motion ? now / 550 : 0;
     const [x, y] = current;
     explorer.position.set((x / 100 - 0.5) * width, stepHeight, ((y / 100 - 0.5) * viewHeight - 0.46) / slope);
     hand.getWorldPosition(palm);
@@ -231,6 +242,7 @@ export function mountTrailScene(canvas: HTMLCanvasElement, landmarks: number[][]
     hatTop.getWorldPosition(screenPoint).project(camera);
     positionSpeech((screenPoint.x + 1) * 50, (1 - screenPoint.y) * 50);
     if (walk || pickups.length || inTransit) frame = requestAnimationFrame(draw);
+    else if (motion && visible) frame = requestAnimationFrame(idleFrame);
     if (!walk && !pickups.length && onArrival) {
       const complete = onArrival;
       onArrival = undefined;
@@ -261,14 +273,21 @@ export function mountTrailScene(canvas: HTMLCanvasElement, landmarks: number[][]
   };
   const observer = new ResizeObserver(resize);
   observer.observe(canvas);
+  const visibility = new IntersectionObserver(([entry]) => {
+    visible = entry.isIntersecting;
+    draw();
+  });
+  visibility.observe(canvas);
   resize();
 
   return {
     redraw: draw,
     move(point: TrailPoint, reduced: boolean, arrive?: () => void) {
+      const motionChanged = motion !== !reduced;
+      motion = !reduced;
       onArrival = arrive;
       if (target && target[0] === point[0] && target[1] === point[1] && !reduced) {
-        if (arrive && !walk && !pickups.length) draw();
+        if (motionChanged || (arrive && !walk && !pickups.length)) draw();
         return;
       }
       target = point;
@@ -323,6 +342,7 @@ export function mountTrailScene(canvas: HTMLCanvasElement, landmarks: number[][]
       disposed = true;
       cancelAnimationFrame(frame);
       observer.disconnect();
+      visibility.disconnect();
       geometries.forEach(geometry => geometry.dispose());
       materials.forEach(surface => surface.dispose());
       renderer.dispose();

@@ -1,6 +1,7 @@
 """Run the three loopback services together, stopping the group on failure."""
 
 import argparse
+import hashlib
 import os
 from pathlib import Path
 import shutil
@@ -60,10 +61,12 @@ def fresh_demo_environment(base=None):
 
 def demo_frontend(source, directory):
     """Keep a running demo's pages and assets on the same production build."""
-    destination = directory / "frontend"
+    build_id = (source / ".next" / "BUILD_ID").read_text()
+    # A host restart may reuse the database after a newer dashboard is built.
+    version = hashlib.sha256(build_id.encode()).hexdigest()[:16]
+    destination = directory / ("frontend-" + version)
     if (destination / ".next" / "BUILD_ID").is_file():
         return destination
-    build_id = (source / ".next" / "BUILD_ID").read_text()
     with TemporaryDirectory(prefix=".frontend-", dir=directory) as temp:
         staged = Path(temp) / "frontend"
         staged.mkdir()
@@ -132,7 +135,9 @@ def serve():
         return
 
     previous = None
-    invite_on_ready = False
+    # The demo.sh parent handles its first invitation and waits for acceptance.
+    # Direct launches and dashboard restarts initialize their own session.
+    invite_on_ready = env.get("RECOUP_PARENT_INVITES") != "1"
     while True:
         try:
             run_session(args, ports, env, directory, frontend, invite_on_ready=invite_on_ready)
@@ -149,13 +154,13 @@ def serve():
         try:
             fresh = fresh_demo_environment(directory.parent)
             new_directory = Path(fresh["RECOUP_DATA_DIR"])
-            new_frontend = demo_frontend(frontend, new_directory)
+            new_frontend = demo_frontend(source, new_directory)
         except (RuntimeError, OSError):
             print("The fresh demo could not be prepared. Restoring the preceding session.", file=sys.stderr, flush=True)
             previous = None
         else:
             env, directory, frontend = dict(env, **fresh), new_directory, new_frontend
-            invite_on_ready = args.photon
+            invite_on_ready = True
 
 
 def run_session(args, ports, env, directory, frontend, *, invite_on_ready=False):

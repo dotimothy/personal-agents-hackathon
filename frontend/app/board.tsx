@@ -163,7 +163,14 @@ export function Board({ mission, data, disabled, offline, start, reduced, select
   const messageSponsor = incoming ? (entry.state === "received" ? "Photon" : "OpenAI") : !activeTrial && answered && entry.platform !== "web" ? "Photon" : null;
   const activeMoveSponsor = move?.status === "scanning" ? "smol Machines"
     : move?.status === "executing" || move?.status === "enrolling" ? "Notte" : null;
-  const explorerPoint = visit?.point ?? (messageSponsor ? stops[sponsors.findIndex(s => s.name === messageSponsor)] : activeSpace.point);
+  const liveSponsor = messageSponsor ?? (invitation && ["pending", "sending", "accepted"].includes(invitation) ? "Photon" : null);
+  const explorerPoint = visit?.point ?? (liveSponsor ? stops[sponsors.findIndex(s => s.name === liveSponsor)] : activeSpace.point);
+  const liveRequest = replay ? undefined : entry?.id;
+  const previousRequest = useRef(liveRequest);
+  useEffect(() => {
+    if (liveRequest !== undefined && liveRequest !== previousRequest.current) clearVisit();
+    previousRequest.current = liveRequest;
+  }, [liveRequest]);
   const activeLabel = replay && !record && !incoming ? "Opening Request" : incoming ? (entry.state === "received" ? "Message Received" : "Routing Request") : activeTrial ? "Checking Trial Cancellation" : answered ? "Message Answered" : moveStage ? moveStage[0] : followMerchant && mission ? label(mission.current_action) : starting ? "Starting Scan" : state.title;
   const statusMode = replay ? "Request Replay" : offline ? "Updates Paused" : !data ? "Connecting" : "Live Status";
   function explorerMessage() {
@@ -282,7 +289,7 @@ export function Board({ mission, data, disabled, offline, start, reduced, select
           })}
           {sponsors.map(({ name, icon: Icon }, i) => {
             const step = !moveStage && run?.steps.find(item => item.sponsor === name);
-            return <button className="map-stop" data-live={messageSponsor ? name === messageSponsor : moveStage ? name === activeMoveSponsor : step && step.status === "running"} key={name} style={position(stops[i])} aria-pressed={selected === name}
+            return <button className="map-stop" data-live={liveSponsor ? name === liveSponsor : moveStage ? name === activeMoveSponsor : step && step.status === "running"} key={name} style={position(stops[i])} aria-pressed={selected === name}
               data-walking={walking && visit.target.kind === "sponsor" && visit.target.name === name}
               aria-label={name + " · " + (step ? labels[step.status] : "Ready")} aria-controls="map-run-details"
               onClick={event => walkTo({ kind: "sponsor", name }, stops[i], event.currentTarget)}>

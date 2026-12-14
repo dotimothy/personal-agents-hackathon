@@ -239,7 +239,8 @@ export default function Page() {
     stream.onmessage = update;
     stream.onopen = () => void refresh();
     stream.onerror = update;
-    const poll = setInterval(() => { if (!document.hidden && stream.readyState !== EventSource.OPEN) update(); }, 3000);
+    // A proxy can buffer an open event stream. Refresh visible boards even then.
+    const poll = setInterval(() => { if (!document.hidden) update(); }, 2000);
     const visible = () => { if (!document.hidden) update(); };
     document.addEventListener("visibilitychange", visible);
     return () => {

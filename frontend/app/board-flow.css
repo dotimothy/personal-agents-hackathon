@@ -65,3 +65,9 @@
   }
   .board-sidebar { width: 100%; }
 }
+
+@keyframes explorer-idle {
+  0%, 100% { translate: 0 0; }
+  50% { translate: 0 -4px; }
+}
+.board-layout .explorer[data-reduced="false"] { animation: explorer-idle 1.8s ease-in-out infinite; }

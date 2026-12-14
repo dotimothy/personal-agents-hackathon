@@ -124,6 +124,24 @@ def test_launcher_reuses_gateway_and_sends_one_intro(tmp_path, monkeypatch, caps
         assert store.demo_auto_approve(db)
 
 
+def test_offline_intro_is_local_and_once_per_session(tmp_path, monkeypatch):
+    monkeypatch.setenv("RECOUP_DEMO_WAIT", "1")
+    monkeypatch.setenv("RECOUP_PHOTON_ENABLED", "0")
+    monkeypatch.setattr(demo.sys, "argv", ["demo.sh", "--queue-intro"])
+    monkeypatch.setattr(demo.photon_config, "load_config", lambda: pytest.fail("offline Photon call"))
+    monkeypatch.setattr(demo.openai_chat, "demo_invitation", lambda _: pytest.fail("offline OpenAI call"))
+    for name in ("first", "restarted"):
+        monkeypatch.setenv("RECOUP_DB_PATH", str(tmp_path / name))
+        store.initialize()
+        demo.main()
+        demo.main()
+        with store.database() as db:
+            rows = db.execute("SELECT role,content FROM messages").fetchall()
+            assert len(rows) == 1 and rows[0]["role"] == "assistant"
+            assert "Demo Electronics" in rows[0]["content"] and "save me money" in rows[0]["content"]
+            assert store.current(db)["status"] == "waiting"
+
+
 def test_restart_intro_requires_the_verified_recipient(tmp_path, monkeypatch):
     monkeypatch.setenv("RECOUP_DB_PATH", str(tmp_path / "recoup.sqlite3"))
     monkeypatch.setenv("RECOUP_DEMO_WAIT", "1")
