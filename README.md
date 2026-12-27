@@ -33,7 +33,9 @@ Install [uv](https://docs.astral.sh/uv/) and Node.js 22 or newer with npm. On Li
 ./run.sh --demo --offline
 ```
 
-Setup needs internet access on first use to provision Python 3.12, locked Python and JavaScript dependencies, and a headless Chromium browser. The demo runs locally after setup and requires no API keys. Open http://127.0.0.1:3000 and review the gym mission’s terms before approving. Ctrl+C stops the services.
+Setup needs internet access on first use to provision Python 3.12, locked Python and JavaScript dependencies, and a headless Chromium browser. The demo runs locally after setup and requires no API keys. Open http://127.0.0.1:3000 and select **Save Money** to start the scan. If Recoup finds the gym membership, review its terms before approving. Ctrl+C stops the services.
+
+Run `./setup.sh` in a terminal to configure optional sponsor API keys after the local checks. OpenAI is the first masked prompt. Press Enter to skip a provider, or use `./setup.sh --skip-keys` to skip every prompt. Offline and noninteractive setup also skip the prompts. Use `./setup.sh --configure` to enter keys later. [Sponsor setup and verification](INTEGRATIONS.md)
 
 The launcher uses three loopback ports. Set `RECOUP_WEB_PORT`, `RECOUP_API_PORT`, and `RECOUP_MERCHANT_PORT` to override 3000, 8000, and 8001. Each `--demo` launch creates separate app and merchant databases under `.recoup/demos/` and starts with zero cash recovered, estimated annual savings, and pending opportunities. The demo ledger is available to view while Recoup waits for a savings request. Launch without `--demo` to use the regular persistent workspace, or set `RECOUP_DATA_DIR` to a previous session directory to resume it.
 
